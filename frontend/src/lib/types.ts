@@ -9,6 +9,7 @@ export interface User {
   role: Role
   must_change_password: boolean
   status: 'active' | 'disabled' | 'banned'
+  ban_reason: string
   created_at: string
 }
 

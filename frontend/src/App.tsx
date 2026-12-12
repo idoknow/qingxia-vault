@@ -74,8 +74,22 @@ export default function App() {
       clear()
       navigate('/login?from=expired', { replace: true })
     }
+    const onBanned = (e: Event) => {
+      const reason = (e as CustomEvent<string>).detail || '账号已被封禁，请联系团委'
+      try {
+        sessionStorage.setItem('qx.banReason', reason)
+      } catch {
+        /* ignore */
+      }
+      clear()
+      navigate('/login?from=banned', { replace: true })
+    }
     window.addEventListener('qx:unauthorized', onUnauthorized)
-    return () => window.removeEventListener('qx:unauthorized', onUnauthorized)
+    window.addEventListener('qx:account-banned', onBanned)
+    return () => {
+      window.removeEventListener('qx:unauthorized', onUnauthorized)
+      window.removeEventListener('qx:account-banned', onBanned)
+    }
   }, [clear, navigate])
 
   return (

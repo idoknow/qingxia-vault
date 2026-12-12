@@ -5,6 +5,14 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
+.toolbar[hidden] {
+  display: none;
+}
+.folderArrow {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  transform: rotate(180deg);
+}
 .taskSelect {
   width: 260px;
 }

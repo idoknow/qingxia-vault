@@ -106,14 +106,19 @@ func (a *App) login(c *gin.Context) {
 	}
 
 	if user.Status != model.StatusActive {
+		code := "ACCOUNT_DISABLED"
 		reason := "账号已被禁用"
 		if user.Status == model.StatusBanned {
+			code = "ACCOUNT_BANNED"
 			reason = "账号已被封禁"
+			if banReason := strings.TrimSpace(user.BanReason); banReason != "" {
+				reason += "，理由：" + banReason
+			}
 		}
 		a.audit(c, "LOGIN", user.DisplayName()+" · 登录失败（"+reason+"）", map[string]any{
 			"result": "failed", "reason": reason,
 		}, &user)
-		response.Fail(c, http.StatusForbidden, "ACCOUNT_DISABLED", reason+"，请联系团委")
+		response.Fail(c, http.StatusForbidden, code, reason+"，如有异议请联系团委")
 		return
 	}
 

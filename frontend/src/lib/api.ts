@@ -93,6 +93,10 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
       setToken('')
       window.dispatchEvent(new CustomEvent('qx:unauthorized'))
     }
+    if (code === 'ACCOUNT_BANNED') {
+      setToken('')
+      window.dispatchEvent(new CustomEvent('qx:account-banned', { detail: message }))
+    }
     throw new ApiError(message, code, response.status)
   }
   if (response.status === 204) return undefined as T

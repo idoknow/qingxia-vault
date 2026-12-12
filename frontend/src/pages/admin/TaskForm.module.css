@@ -33,6 +33,17 @@
 .chipActive:hover {
   color: #fff;
 }
+/* 年级 / 班级选择：方形圆角块，便于点选 */
+.scopeChip {
+  min-width: 74px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  text-align: center;
+}
+.scopeChip.chipActive:hover {
+  color: #fff;
+}
 .scopeBox {
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);

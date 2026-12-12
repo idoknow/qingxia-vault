@@ -32,13 +32,14 @@ type userDTO struct {
 	Role               string    `json:"role"`
 	MustChangePassword bool      `json:"must_change_password"`
 	Status             string    `json:"status"`
+	BanReason          string    `json:"ban_reason"`
 	CreatedAt          time.Time `json:"created_at"`
 }
 
 func toUserDTO(u model.User) userDTO {
 	return userDTO{
 		ID: u.ID, StudentNo: u.StudentNo, Name: u.Name, Grade: u.Grade, ClassName: u.ClassName,
-		Role: u.Role, MustChangePassword: u.MustChangePassword, Status: u.Status, CreatedAt: u.CreatedAt,
+		Role: u.Role, MustChangePassword: u.MustChangePassword, Status: u.Status, BanReason: u.BanReason, CreatedAt: u.CreatedAt,
 	}
 }
 
@@ -363,6 +364,7 @@ type updateUserReq struct {
 	Grade     *string `json:"grade"`
 	ClassName *string `json:"class_name"`
 	Status    *string `json:"status"`
+	BanReason *string `json:"ban_reason"`
 	Role      *string `json:"role"`
 }
 
@@ -436,6 +438,25 @@ func (a *App) updateUser(c *gin.Context) {
 		}
 		before["status"] = target.Status
 		updates["status"] = *req.Status
+		reason := ""
+		if req.BanReason != nil {
+			reason = strings.TrimSpace(*req.BanReason)
+		}
+		if reason == "" && *req.Status == model.StatusBanned && target.Status != model.StatusBanned {
+			response.BadRequest(c, "封禁账号必须填写理由")
+			return
+		}
+		if len([]rune(reason)) > 300 {
+			response.BadRequest(c, "封禁理由不得超过 300 字")
+			return
+		}
+		if reason != "" {
+			updates["ban_reason"] = reason
+			before["ban_reason"] = target.BanReason
+		} else if *req.Status != model.StatusBanned && target.BanReason != "" {
+			updates["ban_reason"] = ""
+			before["ban_reason"] = target.BanReason
+		}
 	}
 	if req.Role != nil {
 		if target.Role == model.RoleSuperAdmin {
@@ -463,6 +484,100 @@ func (a *App) updateUser(c *gin.Context) {
 		"target_user": target.StudentNo, "before": before, "after": updates, "action": "update_user",
 	}, actor)
 	a.DB.First(&target, "id = ?", id)
+	response.OK(c, gin.H{"user": toUserDTO(target)})
+}
+
+// banUser 封禁账号并记录理由；理由会随登录拒绝信息展示给用户。
+func (a *App) banUser(c *gin.Context) {
+	id, ok := parseUUID(c.Param("id"))
+	if !ok {
+		response.BadRequest(c, "账号 ID 不合法")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "参数格式不正确")
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		response.BadRequest(c, "请填写封禁理由")
+		return
+	}
+	if len([]rune(reason)) > 300 {
+		response.BadRequest(c, "封禁理由不得超过 300 字")
+		return
+	}
+	var target model.User
+	if err := a.DB.First(&target, "id = ?", id).Error; err != nil {
+		response.Fail(c, http.StatusNotFound, "NOT_FOUND", "账号不存在")
+		return
+	}
+	actor := a.currentUser(c)
+	if target.ID == actor.ID {
+		response.BadRequest(c, "不能封禁当前登录账号")
+		return
+	}
+	if target.Role == model.RoleSuperAdmin {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "超级管理员账号不可封禁")
+		return
+	}
+	if target.Role == model.RoleCommittee && actor.Role != model.RoleSuperAdmin {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅超级管理员可封禁团委账号")
+		return
+	}
+	if err := a.DB.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
+		"status": model.StatusBanned, "ban_reason": reason, "updated_at": time.Now(),
+	}).Error; err != nil {
+		response.ServerError(c, "封禁账号失败")
+		return
+	}
+	a.audit(c, "CONFIG", actor.DisplayName()+" · 封禁账号 · "+target.StudentNo, map[string]any{
+		"target_user": target.StudentNo, "action": "ban_user", "reason": reason,
+	}, actor)
+	target.Status = model.StatusBanned
+	target.BanReason = reason
+	response.OK(c, gin.H{"user": toUserDTO(target)})
+}
+
+// unbanUser 解除封禁并清空封禁理由。
+func (a *App) unbanUser(c *gin.Context) {
+	id, ok := parseUUID(c.Param("id"))
+	if !ok {
+		response.BadRequest(c, "账号 ID 不合法")
+		return
+	}
+	var target model.User
+	if err := a.DB.First(&target, "id = ?", id).Error; err != nil {
+		response.Fail(c, http.StatusNotFound, "NOT_FOUND", "账号不存在")
+		return
+	}
+	actor := a.currentUser(c)
+	if target.Role == model.RoleSuperAdmin {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "超级管理员账号不可解封")
+		return
+	}
+	if target.Role == model.RoleCommittee && actor.Role != model.RoleSuperAdmin {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅超级管理员可解封团委账号")
+		return
+	}
+	if target.Status != model.StatusBanned {
+		response.BadRequest(c, "该账号未处于封禁状态")
+		return
+	}
+	if err := a.DB.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
+		"status": model.StatusActive, "ban_reason": "", "updated_at": time.Now(),
+	}).Error; err != nil {
+		response.ServerError(c, "解封账号失败")
+		return
+	}
+	a.audit(c, "CONFIG", actor.DisplayName()+" · 解封账号 · "+target.StudentNo, map[string]any{
+		"target_user": target.StudentNo, "action": "unban_user",
+	}, actor)
+	target.Status = model.StatusActive
+	target.BanReason = ""
 	response.OK(c, gin.H{"user": toUserDTO(target)})
 }
 

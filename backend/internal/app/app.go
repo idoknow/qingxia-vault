@@ -113,6 +113,8 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/users/batch", a.batchCreateUsers)
 	admin.PATCH("/users/:id", a.updateUser)
 	admin.DELETE("/users/:id", a.deleteUser)
+	admin.POST("/users/:id/ban", a.banUser)
+	admin.POST("/users/:id/unban", a.unbanUser)
 	admin.POST("/users/:id/reset-password", a.resetPassword)
 	admin.POST("/users/import/preview", a.importPreview)
 	admin.POST("/users/import/commit", a.importCommit)

@@ -174,7 +174,17 @@ func RequireAuth(d *Deps) gin.HandlerFunc {
 			return
 		}
 		if user.Status != model.StatusActive {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "账号已被禁用，请联系团委", "code": "ACCOUNT_DISABLED"})
+			code := "ACCOUNT_DISABLED"
+			message := "账号已被禁用，请联系团委"
+			if user.Status == model.StatusBanned {
+				code = "ACCOUNT_BANNED"
+				message = "账号已被封禁"
+				if reason := strings.TrimSpace(user.BanReason); reason != "" {
+					message += "，理由：" + reason
+				}
+				message += "，如有异议请联系团委"
+			}
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": message, "code": code})
 			return
 		}
 		c.Set(CtxUser, &user)

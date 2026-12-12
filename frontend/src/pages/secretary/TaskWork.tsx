@@ -106,7 +106,7 @@ export function TaskWorkPage() {
           <ArrowLeft size={13} /> 返回工作台
         </button>
 
-        <div className={styles.hero} style={{ marginBottom: 18 }}>
+        <div className={styles.hero}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 className={styles.heroTitle}>{task.title}</h1>
             {submission.is_completed ? <Pill tone="dark"><CheckCircle2 size={12} /> 已完成</Pill> : ended ? <Pill>已截止</Pill> : <Pill tone="warn">进行中</Pill>}
@@ -135,8 +135,8 @@ export function TaskWorkPage() {
         <section className={styles.panel}>
           <div className={styles.panelHead}>
             <div className={styles.panelTitle}>上传材料</div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+            <div className={styles.workHeadActions}>
+              <span className={styles.quotaHint}>
                 单文件上限 {formatBytes(quota.max_upload_bytes)} · 分块 {(quota.chunk_size / 1024 / 1024).toFixed(0)}MB
               </span>
               {submission.is_completed ? (
@@ -163,7 +163,7 @@ export function TaskWorkPage() {
         <section className={styles.panel}>
           <div className={styles.panelHead}>
             <div className={styles.panelTitle}>本班已上传文件（{myFiles.length}）</div>
-            <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>目录：{folder.name}</span>
+            <span className={styles.quotaHint}>目录：{folder.name}</span>
           </div>
           {myFiles.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--color-text-muted)', padding: '18px 0' }}>还没有上传文件。</div>}
           {myFiles.map((f) => (
@@ -191,8 +191,8 @@ export function TaskWorkPage() {
           ))}
         </section>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 11.5, color: 'var(--color-text-muted)', lineHeight: 1.7 }}>
-          <ShieldCheck size={14} />
+        <div className={styles.secureHint}>
+          <ShieldCheck size={14} style={{ flexShrink: 0 }} />
           文件上传后即加密落盘，本班无法删除；如上传错误文件，请联系团委在文件管理器中处理。
         </div>
       </main>

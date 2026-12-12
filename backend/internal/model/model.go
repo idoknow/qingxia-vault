@@ -32,6 +32,7 @@ type User struct {
 	PasswordHash       string    `gorm:"column:password_hash;not null" json:"-"`
 	MustChangePassword bool      `gorm:"column:must_change_password;not null;default:true" json:"must_change_password"`
 	Status             string    `gorm:"size:16;not null;default:active" json:"status"`
+	BanReason          string    `gorm:"column:ban_reason;size:500" json:"ban_reason"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }

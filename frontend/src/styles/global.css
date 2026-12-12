@@ -1,5 +1,4 @@
 @import './tokens.css';
-@import './fonts.css';
 
 :root {
   /* 刘海屏 / 手势条安全区，移动端固定元素与页面底边距会用到 */
@@ -27,9 +26,9 @@ html {
 
 body {
   margin: 0;
-  font-family: 'Nunito', 'Noto Sans SC Local', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   font-size: var(--text-base);
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: 0.03em;
   line-height: 1.75;
   color: var(--color-text-primary);

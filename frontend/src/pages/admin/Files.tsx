@@ -84,10 +84,6 @@ export function FilesPage() {
   const currentTask = useMemo(() => tasks.find((t) => t.id === taskId) ?? null, [tasks, taskId])
 
   useEffect(() => {
-    if (!taskId && tasks.length > 0) setTaskId(tasks[0].id)
-  }, [tasks, taskId])
-
-  useEffect(() => {
     const next = new URLSearchParams(params)
     if (taskId) next.set('task_id', taskId)
     else next.delete('task_id')
@@ -293,13 +289,13 @@ export function FilesPage() {
     <>
       <PageHeader
         title="文件管理器"
-        subtitle={`${site.school_name} · 物理路径按 任务/班级 落盘，视图切换不移动任何文件 · ${currentTask ? currentTask.title : '全部任务'}`}
+        subtitle={`${site.school_name} · 根目录按任务分文件夹 · 物理路径按 任务/班级 落盘，视图切换不移动任何文件`}
         actions={
           <>
-            <Button size="sm" variant="secondary" icon={<ScanSearch size={14} />} onClick={() => setMatchOpen(true)}>
+            <Button size="sm" variant="secondary" icon={<ScanSearch size={14} />} disabled={!taskId} onClick={() => setMatchOpen(true)}>
               名单核对
             </Button>
-            <Button size="sm" variant="secondary" icon={<FolderInput size={14} />} onClick={() => void doExportList()}>
+            <Button size="sm" variant="secondary" icon={<FolderInput size={14} />} disabled={!taskId} onClick={() => void doExportList()}>
               导出清单
             </Button>
             <Button size="sm" variant="secondary" icon={<FolderPlus size={14} />} onClick={() => setFolderModal(true)} disabled={!taskId}>
@@ -312,20 +308,13 @@ export function FilesPage() {
         }
       />
 
-      <div className={styles.toolbar}>
-        <Select
-          className={styles.taskSelect}
-          value={taskId}
-          onChange={(v) => {
-            setTaskId(v)
-            setFolder(null)
-            setGrade('')
-            setPage(1)
-            resetSelection()
-          }}
-          ariaLabel="选择任务"
-          options={[{ value: '', label: '选择任务' }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]}
-        />
+      {!taskId && (
+        <div className={ui.hint} style={{ marginBottom: 12 }}>
+          根目录按任务分文件夹展示，点击任务文件夹进入该任务的文件视图。
+        </div>
+      )}
+
+      <div className={styles.toolbar} hidden={!taskId}>
         <Segmented<ViewMode>
           value={view}
           onChange={(v) => {
@@ -394,7 +383,7 @@ export function FilesPage() {
         </div>
       </div>
 
-      {view === 'grade' && (
+      {taskId && view === 'grade' && (
         <div className={styles.modeRow}>
           {grade ? (
             <>
@@ -417,9 +406,23 @@ export function FilesPage() {
       )}
 
       <div className={styles.crumbs}>
-        <button className={styles.crumbBtn} onClick={() => { setFolder(null); setGrade(''); }}>
-          {currentTask?.title ?? '全部任务'}
+        <button
+          className={styles.crumbBtn}
+          onClick={() => { setTaskId(''); setFolder(null); setGrade(''); setPage(1); resetSelection() }}
+        >
+          文件根目录
         </button>
+        {taskId && (
+          <>
+            <span className={styles.sep}>/</span>
+            <button
+              className={styles.crumbBtn}
+              onClick={() => { setFolder(null); setGrade(''); setPage(1); resetSelection() }}
+            >
+              {currentTask?.title ?? '任务'}
+            </button>
+          </>
+        )}
         {grade && (
           <>
             <span className={styles.sep}>/</span>
@@ -434,7 +437,36 @@ export function FilesPage() {
         )}
       </div>
 
-      {selected.length > 0 && (
+      {!taskId && (
+        tasksQuery.isLoading ? (
+          <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
+        ) : tasks.length === 0 ? (
+          <EmptyState icon={<Folder size={26} strokeWidth={1.4} />} title="暂无任务文件夹" hint="请先在收集任务中发布任务，根目录会自动按任务生成文件夹。" />
+        ) : (
+          <div className={styles.folderGrid}>
+            {tasks.map((t) => (
+              <button
+                key={t.id}
+                className={styles.folderCard}
+                onClick={() => { setTaskId(t.id); setFolder(null); setGrade(''); setPage(1); resetSelection() }}
+              >
+                <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
+                <span className={styles.folderMeta}>
+                  <span className={styles.folderName}>{t.title}</span>
+                  <span className={styles.folderSub}>
+                    {t.status === 'active' ? '进行中' : t.status === 'closed' ? '已截止' : '已归档'}
+                    {' · '}{t.stats?.file_count ?? 0} 份文件
+                    {' · '}{formatDateTime(t.end_time)} 截止
+                  </span>
+                </span>
+                <ChevronLeft size={14} className={styles.folderArrow} />
+              </button>
+            ))}
+          </div>
+        )
+      )}
+
+      {taskId && selected.length > 0 && (
         <div className={styles.selectionBar}>
           <span>已选择 {selected.length} 项</span>
           <div className={styles.selectionActions}>
@@ -449,11 +481,11 @@ export function FilesPage() {
         <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
       )}
 
-      {!filesQuery.isLoading && items.length === 0 && (
+      {taskId && !filesQuery.isLoading && items.length === 0 && (
         <EmptyState
           icon={<Image size={26} strokeWidth={1.4} />}
-          title={taskId ? '这里还没有文件' : '请先选择任务'}
-          hint={taskId ? '支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。' : '在顶部下拉框选择需要管理的收集任务。'}
+          title="这里还没有文件"
+          hint="支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。"
         />
       )}
 

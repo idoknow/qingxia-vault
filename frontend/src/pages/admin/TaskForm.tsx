@@ -168,7 +168,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
           <div />
           <label className={ui.field}>
             <span className={`${ui.label} ${ui.required}`}>开始时间</span>
-            <DatePicker withTime value={start} onChange={setStart} ariaLabel="开始时间" placeholder="选择开始时间" allowClear={false} />
+            <DatePicker withTime value={start} onChange={setStart} ariaLabel="开始时间" placeholder="选择开始时间" allowClear={false} showNow />
           </label>
           <label className={ui.field}>
             <span className={`${ui.label} ${ui.required}`}>截止时间</span>
@@ -210,7 +210,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
             <div className={styles.scopeTitle}>年级</div>
             <div className={styles.chips}>
               {allGrades.map((g) => (
-                <button key={g} type="button" className={cx(styles.chip, grades.includes(g) && styles.chipActive)} onClick={() => setGrades(toggle(grades, g))}>
+                <button key={g} type="button" className={cx(styles.chip, styles.scopeChip, grades.includes(g) && styles.chipActive)} onClick={() => setGrades(toggle(grades, g))}>
                   {g}
                 </button>
               ))}
@@ -229,7 +229,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                           <button
                             key={key}
                             type="button"
-                            className={cx(styles.chip, classes.includes(key) && styles.chipActive)}
+                            className={cx(styles.chip, styles.scopeChip, classes.includes(key) && styles.chipActive)}
                             onClick={() => setClasses(toggle(classes, key))}
                           >
                             {c.class_name}

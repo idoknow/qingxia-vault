@@ -107,6 +107,19 @@
   color: var(--color-text-secondary);
   line-height: 1.65;
 }
+.banNotice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(220, 38, 38, 0.05);
+  color: var(--color-status-danger);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
 .footer {
   margin-top: 22px;
   padding-top: 16px;

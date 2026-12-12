@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ShieldCheck } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { ensureFingerprint } from '@/lib/fingerprint'
@@ -38,6 +38,13 @@ export function LoginPage() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [changing, setChanging] = useState(false)
+  const [banNotice, setBanNotice] = useState(() => {
+    try {
+      return sessionStorage.getItem('qx.banReason') ?? ''
+    } catch {
+      return ''
+    }
+  })
 
   useEffect(() => {
     void ensureFingerprint()
@@ -73,6 +80,12 @@ export function LoginPage() {
         body: { student_no: studentNo.trim(), password, captcha_ticket: ticket },
       })
       setAuth({ token: data.token, user: data.user, expires_at: data.expires_at, site: data.site })
+      setBanNotice('')
+      try {
+        sessionStorage.removeItem('qx.banReason')
+      } catch {
+        /* ignore */
+      }
       if (data.must_change_password) {
         setStage('change')
         toast.info('首次登录或密码已被重置，请先设置新密码')
@@ -132,6 +145,12 @@ export function LoginPage() {
           <>
             <h1 className={styles.headline}>登录青匣</h1>
             <p className={styles.sub}>团委统筹发布，团支书班级汇总。所有材料静态加密存储，操作全程审计。</p>
+            {banNotice && (
+              <div className={styles.banNotice} role="alert">
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{banNotice}</span>
+              </div>
+            )}
             <div className={styles.form}>
               <TextField
                 label="学号 / 账号"

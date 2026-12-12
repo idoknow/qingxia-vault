@@ -238,7 +238,21 @@ function Gauge({ label, value, text }: { label: string; value: number; text?: st
 }
 
 function TrafficChart({ days }: { days: DashboardMetrics['traffic']['days'] }) {
-  if (days.length === 0) return <div className={styles.emptyChart}>暂无流量数据</div>
+  if (days.length < 2) {
+    const today = days[0]
+    return (
+      <div className={styles.emptyChart}>
+        {today ? (
+          <span>
+            今日上传 {formatBytes(today.upload_bytes)} · 下载 {formatBytes(today.download_bytes)}
+            <span style={{ display: 'block', marginTop: 6, fontSize: 11 }}>跨天累计后自动生成 30 天趋势曲线</span>
+          </span>
+        ) : (
+          '暂无流量数据'
+        )}
+      </div>
+    )
+  }
   const width = 640
   const height = 150
   const max = Math.max(1, ...days.map((d) => Math.max(d.upload_bytes, d.download_bytes)))

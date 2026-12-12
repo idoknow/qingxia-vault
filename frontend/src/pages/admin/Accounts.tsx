@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
-import { Copy, Download, KeyRound, Pencil, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import { Ban, Clipboard, Copy, Download, KeyRound, Pencil, Search, ShieldCheck, Trash2, Upload, UserPlus, Users } from 'lucide-react'
 import { api } from '@/lib/api'
 import { gradeOptions, ROLE_LABEL } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -9,7 +9,7 @@ import { Button, IconButton } from '@/components/Button'
 import { PageHeader, Pagination, EmptyState, Pill, Spinner } from '@/components/Common'
 import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { Checkbox, SelectField, TextField } from '@/components/Field'
+import { Checkbox, SelectField, TextField, TextareaField } from '@/components/Field'
 import { Select } from '@/components/Select'
 import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/stores/auth'
@@ -42,6 +42,9 @@ export function AccountsPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<User | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
+  const [banTarget, setBanTarget] = useState<User | null>(null)
+  const [banReason, setBanReason] = useState('')
+  const [unbanTarget, setUnbanTarget] = useState<User | null>(null)
   const [resetTarget, setResetTarget] = useState<User | null>(null)
   const [credentials, setCredentials] = useState<Credential[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -75,15 +78,34 @@ export function AccountsPage() {
     XLSX.writeFile(wb, filename)
   }
 
-  const copyCredentials = async (list: Credential[]) => {
-    if (list.length === 0) return
-    const lines = [
+  const credentialText = (list: Credential[]) => {
+    const now = new Date().toLocaleString('zh-CN', { hour12: false })
+    const blocks = list.map((c, i) => {
+      const klass = [c.grade ?? '', c.class_name ?? ''].filter(Boolean).join('') || '未分配班级'
+      return [
+        `【${i + 1}】${klass}`,
+        `姓名：${c.name || '信息待补全'}`,
+        `学号：${c.student_no}`,
+        `初始密码：${c.initial_password}`,
+      ].join('\n')
+    })
+    return [
+      `青匣账号信息 · 共 ${list.length} 个 · ${now}`,
+      '密码仅本次显示，首次登录必须修改密码。',
+      '',
+      ...blocks.flatMap((block, i) => (i === blocks.length - 1 ? [block] : [block, ''])),
+    ].join('\n')
+  }
+
+  const credentialTable = (list: Credential[]) =>
+    [
       ['年级', '班级', '姓名', '学号', '初始密码', '提示'].join('\t'),
       ...list.map((c) =>
         [c.grade ?? '', c.class_name ?? '', c.name ?? '', c.student_no, c.initial_password, '首次登录必须修改密码'].join('\t'),
       ),
-    ]
-    const text = lines.join('\n')
+    ].join('\n')
+
+  const copyText = async (text: string, success: string) => {
     try {
       let copied = false
       if (navigator.clipboard?.writeText) {
@@ -108,11 +130,14 @@ export function AccountsPage() {
         }
       }
       if (!copied) throw new Error('copy failed')
-      toast.success(`已复制 ${list.length} 条账号信息，可直接粘贴到表格或聊天窗口`)
+      toast.success(success)
     } catch {
       toast.error('复制失败，请检查浏览器剪贴板权限')
     }
   }
+
+  const copyCredentials = (list: Credential[]) =>
+    copyText(credentialText(list), `已复制 ${list.length} 个账号信息，可直接粘贴到聊天窗口分发`)
 
   const resetPassword = async () => {
     if (!resetTarget) return
@@ -134,6 +159,37 @@ export function AccountsPage() {
       void qc.invalidateQueries({ queryKey: ['users'] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '重置失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const banUser = async () => {
+    if (!banTarget || !banReason.trim()) return
+    setBusy(true)
+    try {
+      await api(`/api/users/${banTarget.id}/ban`, { method: 'POST', body: { reason: banReason.trim() } })
+      toast.success(`已封禁 ${banTarget.name || banTarget.student_no}`)
+      setBanTarget(null)
+      setBanReason('')
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '封禁失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const unbanUser = async () => {
+    if (!unbanTarget) return
+    setBusy(true)
+    try {
+      await api(`/api/users/${unbanTarget.id}/unban`, { method: 'POST' })
+      toast.success('已解除封禁')
+      setUnbanTarget(null)
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '解封失败')
     } finally {
       setBusy(false)
     }
@@ -247,6 +303,11 @@ export function AccountsPage() {
                       <Pill tone={u.status === 'active' ? 'default' : 'danger'}>
                         {u.status === 'active' ? '正常' : u.status === 'disabled' ? '禁用' : '封禁'}
                       </Pill>
+                      {u.status === 'banned' && u.ban_reason && (
+                        <div style={{ fontSize: 10.5, color: 'var(--color-status-danger)', marginTop: 4, maxWidth: 220 }} title={u.ban_reason}>
+                          理由：{u.ban_reason}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span style={{ fontSize: 11.5, color: u.must_change_password ? 'var(--color-status-warning)' : 'var(--color-text-muted)' }}>
@@ -257,6 +318,18 @@ export function AccountsPage() {
                       <div className={styles.rowActions}>
                         <IconButton size="sm" label="编辑" icon={<Pencil size={14} />} onClick={() => setEditTarget(u)} />
                         <IconButton size="sm" label="重置密码" icon={<KeyRound size={14} />} onClick={() => setResetTarget(u)} />
+                        {u.role !== 'super_admin' && (me?.role === 'super_admin' || u.role !== 'committee') && (
+                          u.status === 'banned' ? (
+                            <IconButton size="sm" label="解封" icon={<ShieldCheck size={14} />} onClick={() => setUnbanTarget(u)} />
+                          ) : (
+                            <IconButton
+                              size="sm"
+                              label="封禁"
+                              icon={<Ban size={14} />}
+                              onClick={() => { setBanTarget(u); setBanReason('') }}
+                            />
+                          )
+                        )}
                         {u.role !== 'super_admin' && (
                           <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => setDeleteTarget(u)} />
                         )}
@@ -325,7 +398,14 @@ export function AccountsPage() {
           <>
             <Button variant="secondary" onClick={() => setCredentials(null)}>关闭</Button>
             <Button variant="secondary" icon={<Copy size={14} />} onClick={() => void copyCredentials(credentials ?? [])}>
-              复制内容
+              复制账号文本
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Clipboard size={14} />}
+              onClick={() => void copyText(credentialTable(credentials ?? []), `已复制 ${credentials?.length ?? 0} 行表格内容，可直接粘贴到 Excel`)}
+            >
+              复制表格
             </Button>
             <Button
               variant="primary"
@@ -363,6 +443,46 @@ export function AccountsPage() {
           </table>
         </div>
       </Modal>
+
+      <Modal
+        open={Boolean(banTarget)}
+        onClose={() => setBanTarget(null)}
+        title="封禁账号"
+        description={`封禁后 ${banTarget?.name || banTarget?.student_no || '该账号'} 将无法登录，填写的理由会直接展示给本人。`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBanTarget(null)}>取消</Button>
+            <Button variant="danger" loading={busy} disabled={!banReason.trim()} onClick={() => void banUser()}>
+              确认封禁
+            </Button>
+          </>
+        }
+      >
+        <TextareaField
+          label="封禁理由"
+          required
+          value={banReason}
+          onChange={(e) => setBanReason(e.target.value)}
+          placeholder="例如：多次上传无关材料且拒不整改"
+          hint="理由将出现在登录失败提示中，请填写清晰、客观的说明（最多 300 字）。"
+          maxLength={300}
+          autoFocus
+        />
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(unbanTarget)}
+        title="解除封禁？"
+        description={
+          <>
+            将恢复 <strong>{unbanTarget?.name}（{unbanTarget?.student_no}）</strong> 的登录权限，并清除原封禁理由。
+          </>
+        }
+        confirmText="确认解封"
+        loading={busy}
+        onCancel={() => setUnbanTarget(null)}
+        onConfirm={() => void unbanUser()}
+      />
 
       <ConfirmDialog
         open={Boolean(resetTarget)}
@@ -779,16 +899,14 @@ function EditUserModal({
           <TextField label="年级" value={grade} onChange={(e) => setGrade(e.target.value)} />
           <TextField label="班级" value={className} onChange={(e) => setClassName(e.target.value)} />
         </div>
-        <SelectField
-          label="状态"
-          value={status}
-          onChange={(v) => setStatus(v as User['status'])}
-          options={[
-            { value: 'active', label: '正常' },
-            { value: 'disabled', label: '禁用' },
-            { value: 'banned', label: '封禁' },
-          ]}
-        />
+        <div className={ui.field}>
+          <span className={ui.label}>状态</span>
+          <div style={{ fontSize: 12.5, color: 'var(--color-text-secondary)' }}>
+            {status === 'active' ? '正常' : status === 'disabled' ? '禁用' : '封禁'}
+            {status === 'banned' && user?.ban_reason ? `（理由：${user.ban_reason}）` : ''}
+            <span style={{ marginLeft: 8, color: 'var(--color-text-muted)' }}>请在列表中使用封禁 / 解封按钮调整</span>
+          </div>
+        </div>
         {user?.role !== 'super_admin' && (
           <SelectField
             label="身份"

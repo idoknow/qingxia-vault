@@ -44,41 +44,51 @@
   flex-shrink: 0;
 }
 
+/* 弹层挂在 body 上，位于业务弹窗（z-modal）之上，避免撑动/裁切父弹窗 */
 .backdrop {
-  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 91;
+  background: rgba(10, 10, 10, 0.18);
 }
 
 .panel {
-  position: absolute;
-  z-index: 62;
-  top: calc(100% + 6px);
-  left: 0;
-  width: 288px;
+  position: fixed;
+  z-index: 92;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 320px;
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
   background: var(--color-bg-page);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  padding: 12px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  padding: 14px;
   animation: pickerIn 140ms ease both;
 }
 @keyframes pickerIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translate(-50%, calc(-50% + 6px));
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate(-50%, -50%);
   }
 }
 
 .head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 .headTitle {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
   font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -88,6 +98,7 @@
   height: 28px;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-xs);
   background: var(--color-bg-page);
@@ -116,7 +127,7 @@
   gap: 2px;
 }
 .day {
-  height: 32px;
+  height: 36px;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -138,25 +149,80 @@
   background: var(--color-bg-inverse);
 }
 
-.timeRow {
+/* 时间选择：小时/分钟为循环滚轮，分钟 0-59 全部可选 */
+.wheels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.wheelCol {
+  min-width: 0;
+}
+.wheelHead {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border-default);
-}
-.timeLabel {
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
   font-size: 11px;
   color: var(--color-text-muted);
-  flex-shrink: 0;
 }
-.timeRow > div {
-  width: 76px;
+.wheelBtns {
+  display: inline-flex;
+  gap: 4px;
 }
-.timeColon {
+.wheelBtns button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-page);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1;
+}
+.wheelBtns button:hover {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+.wheel {
+  height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+}
+.wheel::-webkit-scrollbar {
+  display: none;
+}
+.wheelSpacer {
+  height: 72px;
+}
+.wheelItem {
+  display: block;
+  width: 100%;
+  height: 36px;
+  line-height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  scroll-snap-align: center;
+}
+.wheelItem:hover {
+  color: var(--color-text-primary);
+}
+.wheelItemActive {
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .foot {
@@ -199,28 +265,31 @@
   font-weight: 500;
 }
 
-/* 手机：底部弹层 */
+/* 手机：底部弹层，避免被父弹窗裁切 */
 @media (max-width: 640px) {
   .backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
     background: rgba(10, 10, 10, 0.36);
-    z-index: 65;
-    animation: fadeIn 160ms ease both;
   }
   .panel {
-    position: fixed;
     top: auto;
     left: 0;
     right: 0;
     bottom: 0;
+    transform: none;
     width: auto;
+    max-height: 88vh;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     border-bottom: none;
     padding: 14px 16px calc(14px + var(--safe-bottom, 0px));
-    z-index: 70;
     animation: sheetUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes sheetUp {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
   }
   .day {
     height: 40px;
@@ -230,28 +299,18 @@
     font-size: 11.5px;
     padding: 6px 0;
   }
-  .timeRow > div {
-    width: 96px;
+  .wheel {
+    height: 216px;
+  }
+  .wheelSpacer {
+    height: 90px;
+  }
+  .wheelItem {
+    height: 36px;
+    line-height: 36px;
   }
   .footGhost,
   .footPrimary {
     height: 36px;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes sheetUp {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
   }
 }

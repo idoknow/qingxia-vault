@@ -263,6 +263,25 @@
   font-size: 10.5px;
   color: var(--color-text-muted);
 }
+.workHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.quotaHint {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+.secureHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  line-height: 1.7;
+}
+
 @media (max-width: 640px) {
   .container {
     padding: 20px 14px 56px;
@@ -272,5 +291,48 @@
   }
   .session {
     display: none;
+  }
+  .heroTitle {
+    font-size: 22px;
+  }
+  .heroSub {
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .panel {
+    padding: 14px;
+    border-radius: var(--radius-md);
+  }
+  .panelHead {
+    align-items: flex-start;
+  }
+  .workHeadActions {
+    width: 100%;
+  }
+  .quotaHint {
+    flex: 1 1 100%;
+  }
+  .banner {
+    padding: 10px 12px;
+    font-size: 11.5px;
+  }
+  .fileRow {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .fileName {
+    flex: 1 1 calc(100% - 28px);
+    white-space: normal;
+    word-break: break-all;
+  }
+  .fileMeta {
+    flex: 1 1 100%;
+    padding-left: 25px;
+  }
+  .fileRow > button {
+    margin-left: auto;
+  }
+  .secureHint {
+    font-size: 11px;
   }
 }
