@@ -73,6 +73,15 @@ export function AdminLayout() {
     }
   }, [navOpen])
 
+  // 视口变宽（旋转/切到桌面）时收起抽屉，避免遮罩残留在桌面端
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth > 1080) setNavOpen(false)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
   const logout = async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' })
@@ -85,7 +94,7 @@ export function AdminLayout() {
   }
 
   const items = NAV.filter((item) => !item.superOnly || user?.role === 'super_admin')
-  const navLinks = (mobile: boolean) =>
+  const navLinks = () =>
     items.map((item) => {
       const Icon = item.icon
       return (
@@ -93,7 +102,7 @@ export function AdminLayout() {
           key={item.to}
           to={item.to}
           className={({ isActive }) => cx(styles.navItem, isActive && styles.navItemActive)}
-          onClick={() => mobile && setNavOpen(false)}
+          onClick={() => setNavOpen(false)}
         >
           <span className={styles.navIcon}>
             <Icon size={16} strokeWidth={1.8} />
@@ -105,7 +114,7 @@ export function AdminLayout() {
 
   return (
     <div className={styles.shell}>
-      <aside className={styles.sidebar}>
+      <aside className={cx(styles.sidebar, navOpen && styles.sidebarOpen)}>
         <div className={styles.brand}>
           <div className={styles.mark}>{site.logo_path ? <img src={`/api/media/logo?v=${site.logo_path}`} alt="校徽" /> : <span>青</span>}</div>
           <div style={{ minWidth: 0 }}>
@@ -115,7 +124,7 @@ export function AdminLayout() {
         </div>
         <nav className={styles.nav}>
           <div className={styles.navSection}>管理端</div>
-          {navLinks(false)}
+          {navLinks()}
         </nav>
         <div className={styles.sidebarFooter}>
           <div className={styles.session}>
@@ -138,7 +147,12 @@ export function AdminLayout() {
       <div className={styles.main}>
         <div className={styles.topbar}>
           <div className={styles.hstack}>
-            <button className={styles.menuBtn} onClick={() => setNavOpen((v) => !v)} aria-label="菜单">
+            <button
+              className={styles.menuBtn}
+              onClick={() => setNavOpen((v) => !v)}
+              aria-label={navOpen ? '收起导航' : '展开导航'}
+              aria-expanded={navOpen}
+            >
               <Menu size={16} />
             </button>
             <span className={styles.topbarName}>{site.school_name}</span>
@@ -153,7 +167,6 @@ export function AdminLayout() {
         {navOpen && (
           <div className={styles.navBackdrop} onClick={() => setNavOpen(false)} aria-hidden="true" />
         )}
-        <div className={cx(styles.mobileNav, navOpen && styles.mobileNavOpen)}>{navLinks(true)}</div>
         <main className={styles.content}>
           <Outlet />
         </main>

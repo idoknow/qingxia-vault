@@ -197,22 +197,6 @@
   width: 100%;
   margin: 0 auto;
 }
-.mobileNav {
-  position: fixed;
-  inset: 52px 0 auto 0;
-  background: #fff;
-  border-bottom: 1px solid var(--color-border-default);
-  padding: 10px 12px 14px;
-  display: none;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  z-index: 19;
-  box-shadow: var(--shadow-pop);
-}
-.mobileNavOpen {
-  display: grid;
-}
-
 /* 注意：基础态必须写在断点之前，否则会盖掉断点里的 display: grid */
 .menuBtn {
   display: none;
@@ -229,8 +213,27 @@
   .shell {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* 侧边栏改为抽屉：默认移出屏幕，打开时滑入 */
   .sidebar {
-    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    height: 100vh;
+    height: 100dvh;
+    width: min(276px, 84vw);
+    z-index: 30;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: calc(20px + var(--safe-top, 0px));
+    padding-bottom: calc(16px + var(--safe-bottom, 0px));
+    box-shadow: 0 16px 48px rgba(10, 10, 10, 0.18);
+    transform: translateX(-102%);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  .sidebarOpen {
+    transform: none;
   }
   .topbar {
     display: flex;
@@ -243,13 +246,13 @@
   }
 }
 
-/* 移动端导航遮罩与动画 */
+/* 抽屉遮罩：覆盖整屏（含顶栏），层级低于侧边栏 */
 .navBackdrop {
   position: fixed;
-  inset: 52px 0 0 0;
-  background: rgba(10, 10, 10, 0.26);
+  inset: 0;
+  background: rgba(10, 10, 10, 0.32);
   backdrop-filter: blur(2px);
-  z-index: 18;
+  z-index: 29;
   animation: navFade 160ms ease both;
 }
 @keyframes navFade {
@@ -260,17 +263,6 @@
     opacity: 1;
   }
 }
-@keyframes navDrop {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* ===== 手机（≤640px）===== */
 @media (max-width: 640px) {
   .topbar {
@@ -281,14 +273,6 @@
   .logout {
     width: 38px;
     height: 38px;
-  }
-  .navBackdrop {
-    top: 56px;
-  }
-  .mobileNav {
-    top: 56px;
-    padding: 8px 10px 12px;
-    animation: navDrop 160ms ease both;
   }
   .navItem {
     height: 44px;
