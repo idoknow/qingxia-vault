@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
+  BadgeCheck,
   ClipboardList,
   FolderTree,
   LayoutDashboard,
@@ -24,6 +25,7 @@ const NAV = [
   { to: '/app/files', label: '文件管理', icon: FolderTree },
   { to: '/app/trash', label: '回收站', icon: Trash2 },
   { to: '/app/accounts', label: '账号管理', icon: Users, superOnly: false },
+  { to: '/app/identities', label: '身份管理', icon: BadgeCheck },
   { to: '/app/audit', label: '审计日志', icon: ScrollText },
   { to: '/app/settings', label: '网站管理', icon: Settings },
 ]

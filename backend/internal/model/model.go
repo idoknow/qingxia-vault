@@ -29,6 +29,7 @@ type User struct {
 	Grade              string    `gorm:"size:16;not null" json:"grade"`
 	ClassName          string    `gorm:"column:class_name;size:64;not null" json:"class_name"`
 	Role               string    `gorm:"size:24;not null" json:"role"`
+	IdentityTypeID     *string   `gorm:"column:identity_type_id;type:uuid;index" json:"identity_type_id"`
 	PasswordHash       string    `gorm:"column:password_hash;not null" json:"-"`
 	MustChangePassword bool      `gorm:"column:must_change_password;not null;default:true" json:"must_change_password"`
 	Status             string    `gorm:"size:16;not null;default:active" json:"status"`
@@ -38,6 +39,41 @@ type User struct {
 }
 
 func (User) TableName() string { return "users" }
+
+// 身份组作用域：全校 / 年级 / 班级。
+const (
+	IdentityScopeGlobal = "global"
+	IdentityScopeGrade  = "grade"
+	IdentityScopeClass  = "class"
+)
+
+// IdentityType 身份类型（身份管理中的身份字典，如 团员、入团积极分子）。
+type IdentityType struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Name      string    `gorm:"size:64;not null;uniqueIndex" json:"name"`
+	Code      string    `gorm:"size:64;not null;uniqueIndex" json:"code"`
+	SortOrder int       `gorm:"column:sort_order;not null;default:0" json:"sort_order"`
+	IsSystem  bool      `gorm:"column:is_system;not null;default:false" json:"is_system"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (IdentityType) TableName() string { return "identity_types" }
+
+// IdentityGroup 身份组：由「身份类型 + 作用域」圈定的一批人员。
+type IdentityGroup struct {
+	ID             string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Name           string    `gorm:"size:120;not null" json:"name"`
+	IdentityTypeID string    `gorm:"column:identity_type_id;type:uuid;not null;index" json:"identity_type_id"`
+	ScopeType      string    `gorm:"column:scope_type;size:16;not null" json:"scope_type"`
+	Grade          string    `gorm:"size:16;not null;default:''" json:"grade"`
+	ClassName      string    `gorm:"column:class_name;size:64;not null;default:''" json:"class_name"`
+	Note           string    `gorm:"size:255;not null;default:''" json:"note"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+func (IdentityGroup) TableName() string { return "identity_groups" }
 
 // DisplayName 供审计日志摘要使用。
 func (u *User) DisplayName() string {
@@ -84,14 +120,14 @@ func (TaskSubmission) TableName() string { return "task_submissions" }
 
 type FileNode struct {
 	ID           string     `gorm:"type:uuid;primaryKey" json:"id"`
-	TaskID       string     `gorm:"column:task_id;type:uuid;not null;index" json:"task_id"`
+	TaskID       *string    `gorm:"column:task_id;type:uuid;index" json:"task_id"`
 	ParentID     *string    `gorm:"column:parent_id;type:uuid;index" json:"parent_id"`
 	OwnerUserID  *string    `gorm:"column:owner_user_id;type:uuid;index" json:"owner_user_id"`
 	Grade        string     `gorm:"size:16" json:"grade"`
 	ClassName    string     `gorm:"column:class_name;size:64" json:"class_name"`
 	Name         string     `gorm:"size:255;not null" json:"name"`
 	IsDir        bool       `gorm:"column:is_dir;not null;default:false" json:"is_dir"`
-	Kind         string     `gorm:"size:24;not null;default:file" json:"kind"` // file|class_folder|committee_folder|task_root
+	Kind         string     `gorm:"size:24;not null;default:file" json:"kind"` // file|class_folder|committee_folder|task_root|root_folder
 	MimeType     string     `gorm:"column:mime_type;size:128" json:"mime_type"`
 	Ext          string     `gorm:"size:24" json:"ext"`
 	SizeBytes    int64      `gorm:"column:size_bytes;not null;default:0" json:"size_bytes"`
@@ -150,7 +186,7 @@ func (SiteSetting) TableName() string { return "site_settings" }
 
 type UploadSession struct {
 	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
-	TaskID       string    `gorm:"column:task_id;type:uuid;not null" json:"task_id"`
+	TaskID       *string   `gorm:"column:task_id;type:uuid" json:"task_id"`
 	UserID       string    `gorm:"column:user_id;type:uuid;not null" json:"user_id"`
 	FolderID     *string   `gorm:"column:folder_id;type:uuid" json:"folder_id"`
 	FileName     string    `gorm:"column:file_name;size:255;not null" json:"file_name"`

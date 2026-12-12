@@ -13,7 +13,7 @@ import { Checkbox, SelectField, TextField, TextareaField } from '@/components/Fi
 import { Select } from '@/components/Select'
 import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/stores/auth'
-import type { ClassRow, MatchRosterRow, PageMeta, User } from '@/lib/types'
+import type { ClassRow, IdentityType, MatchRosterRow, PageMeta, User } from '@/lib/types'
 import { cx } from '@/lib/cx'
 import ui from '@/components/ui.module.css'
 import styles from './Accounts.module.css'
@@ -37,6 +37,7 @@ export function AccountsPage() {
   const [role, setRole] = useState<RoleFilter>('')
   const [grade, setGrade] = useState('')
   const [status, setStatus] = useState('')
+  const [identity, setIdentity] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -50,13 +51,18 @@ export function AccountsPage() {
   const [busy, setBusy] = useState(false)
 
   const query = useQuery({
-    queryKey: ['users', page, keyword, role, grade, status],
+    queryKey: ['users', page, keyword, role, grade, status, identity],
     queryFn: () =>
       api<{ items: User[]; page: PageMeta }>(
-        `/api/users?page=${page}&page_size=20&keyword=${encodeURIComponent(keyword)}&role=${role}&grade=${encodeURIComponent(grade)}&status=${status}`,
+        `/api/users?page=${page}&page_size=20&keyword=${encodeURIComponent(keyword)}&role=${role}&grade=${encodeURIComponent(grade)}&status=${status}&identity_type_id=${identity}`,
       ),
   })
   const classesQuery = useQuery({ queryKey: ['classes'], queryFn: () => api<{ items: ClassRow[] }>('/api/users/classes') })
+  const identityTypesQuery = useQuery({
+    queryKey: ['identity-types'],
+    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
+  })
+  const identityTypes = identityTypesQuery.data?.items ?? []
 
   const items = query.data?.items ?? []
   const total = query.data?.page.total ?? 0
@@ -269,6 +275,17 @@ export function AccountsPage() {
             { value: 'banned', label: '封禁' },
           ]}
         />
+        <Select
+          className={styles.selectSmall}
+          value={identity}
+          onChange={(v) => { setIdentity(v); setPage(1) }}
+          ariaLabel="身份筛选"
+          options={[
+            { value: '', label: '全部身份' },
+            ...identityTypes.map((t) => ({ value: t.id, label: t.name })),
+            { value: 'none', label: '未设置身份' },
+          ]}
+        />
         <span className={ui.muted} style={{ fontSize: 12 }}>共 {total} 个账号</span>
       </div>
 
@@ -287,6 +304,7 @@ export function AccountsPage() {
                   <th>姓名</th>
                   <th>年级 / 班级</th>
                   <th>角色</th>
+                  <th>身份</th>
                   <th>状态</th>
                   <th>密码状态</th>
                   <th style={{ textAlign: 'right' }}>操作</th>
@@ -299,6 +317,13 @@ export function AccountsPage() {
                     <td>{u.name || '—'}</td>
                     <td>{u.role === 'secretary' ? `${u.grade}${u.class_name}` : '—'}</td>
                     <td><Pill tone={u.role === 'super_admin' ? 'dark' : 'default'}>{ROLE_LABEL[u.role]}</Pill></td>
+                    <td>
+                      {u.identity_name ? (
+                        <Pill>{u.identity_name}</Pill>
+                      ) : (
+                        <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>未设置</span>
+                      )}
+                    </td>
                     <td>
                       <Pill tone={u.status === 'active' ? 'default' : 'danger'}>
                         {u.status === 'active' ? '正常' : u.status === 'disabled' ? '禁用' : '封禁'}
@@ -534,8 +559,13 @@ function CreateUserModal({
   const [grade, setGrade] = useState(grades[0] ?? gradeOptions()[1])
   const [className, setClassName] = useState('')
   const [role, setRole] = useState<'secretary' | 'committee'>('secretary')
+  const [identityId, setIdentityId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const identityTypesQuery = useQuery({
+    queryKey: ['identity-types'],
+    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
+  })
 
   const submit = async () => {
     setError('')
@@ -543,7 +573,7 @@ function CreateUserModal({
     try {
       const res = await api<{ user: User; initial_password: string }>('/api/users', {
         method: 'POST',
-        body: { student_no: studentNo, name, grade, class_name: className, role },
+        body: { student_no: studentNo, name, grade, class_name: className, role, identity_type_id: identityId },
       })
       onCreated([{ ...res.user, initial_password: res.initial_password }])
       toast.success('账号已创建')
@@ -577,15 +607,25 @@ function CreateUserModal({
           <TextField label="年级" required value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="2026级" hint="必须为“入学年份+级”格式" />
           <TextField label="班级" required value={className} onChange={(e) => setClassName(e.target.value)} placeholder="如 3班" />
         </div>
-        <SelectField
-          label="角色"
-          value={role}
-          onChange={(v) => setRole(v as 'secretary' | 'committee')}
-          options={[
-            { value: 'secretary', label: '团支书' },
-            ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
-          ]}
-        />
+        <div className={ui.grid2}>
+          <SelectField
+            label="角色"
+            value={role}
+            onChange={(v) => setRole(v as 'secretary' | 'committee')}
+            options={[
+              { value: 'secretary', label: '团支书' },
+              ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
+            ]}
+          />
+          <SelectField
+            label="身份"
+            value={identityId}
+            onChange={setIdentityId}
+            placeholder="留空则按角色自动设置"
+            options={(identityTypesQuery.data?.items ?? []).map((t) => ({ value: t.id, label: t.name }))}
+            hint="用于身份组圈选与人员筛选，如 团员 / 入团积极分子"
+          />
+        </div>
         {error && <div className={ui.error}>{error}</div>}
       </div>
     </Modal>
@@ -839,9 +879,14 @@ function EditUserModal({
   const [role, setRole] = useState<'secretary' | 'committee' | 'super_admin'>(
     (user?.role as 'secretary' | 'committee' | 'super_admin' | undefined) ?? 'secretary',
   )
+  const [identityId, setIdentityId] = useState(user?.identity_type_id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedId, setLoadedId] = useState('')
+  const identityTypesQuery = useQuery({
+    queryKey: ['identity-types'],
+    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
+  })
 
   if (user && loadedId !== user.id) {
     setLoadedId(user.id)
@@ -851,6 +896,7 @@ function EditUserModal({
     setClassName(user.class_name)
     setStatus(user.status)
     setRole(user.role)
+    setIdentityId(user.identity_type_id ?? '')
     setError('')
   }
 
@@ -868,6 +914,7 @@ function EditUserModal({
           class_name: className,
           status,
           ...(user.role !== 'super_admin' ? { role } : {}),
+          ...(user.role !== 'super_admin' ? { identity_type_id: identityId } : {}),
         },
       })
       toast.success('账号已更新')
@@ -908,15 +955,25 @@ function EditUserModal({
           </div>
         </div>
         {user?.role !== 'super_admin' && (
-          <SelectField
-            label="身份"
-            value={role}
-            onChange={(v) => setRole(v as 'secretary' | 'committee')}
-            options={[
-              { value: 'secretary', label: '团支书' },
-              ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
-            ]}
-          />
+          <div className={ui.grid2}>
+            <SelectField
+              label="角色"
+              value={role}
+              onChange={(v) => setRole(v as 'secretary' | 'committee')}
+              options={[
+                { value: 'secretary', label: '团支书' },
+                ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
+              ]}
+            />
+            <SelectField
+              label="身份"
+              value={identityId}
+              onChange={setIdentityId}
+              placeholder="未设置身份"
+              options={(identityTypesQuery.data?.items ?? []).map((t) => ({ value: t.id, label: t.name }))}
+              hint="身份用于身份组圈选与人员筛选"
+            />
+          </div>
         )}
         {error && <div className={ui.error}>{error}</div>}
       </div>

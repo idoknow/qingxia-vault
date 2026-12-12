@@ -12,6 +12,7 @@ import {
   Folder,
   FolderInput,
   FolderPlus,
+  Home,
   Image,
   Lock,
   Move,
@@ -23,6 +24,7 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { api, downloadFiles, saveBlob } from '@/lib/api'
+import { cx } from '@/lib/cx'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
@@ -54,6 +56,8 @@ export function FilesPage() {
   const [grade, setGrade] = useState('')
   const [gradeMode, setGradeMode] = useState<GradeMode>('files')
   const [folder, setFolder] = useState<FileItem | null>(null)
+  // 记录导航过程中经过的文件夹，供面包屑解析多级上级目录
+  const [trail, setTrail] = useState<Record<string, FileItem>>({})
   const [page, setPage] = useState(1)
   const [q, setQ] = useState('')
   const [ext, setExt] = useState('')
@@ -82,6 +86,13 @@ export function FilesPage() {
   })
   const tasks = tasksQuery.data?.items ?? []
   const currentTask = useMemo(() => tasks.find((t) => t.id === taskId) ?? null, [tasks, taskId])
+  const rootFoldersQuery = useQuery({
+    queryKey: ['root-folders'],
+    queryFn: () => api<{ items: FileItem[] }>('/api/files/root-folders'),
+  })
+  const rootFolders = rootFoldersQuery.data?.items ?? []
+  const topRootFolders = useMemo(() => rootFolders.filter((f) => !f.parent_id), [rootFolders])
+  const rootFolderId = taskId ? '' : folder?.id ?? ''
 
   useEffect(() => {
     const next = new URLSearchParams(params)
@@ -94,8 +105,11 @@ export function FilesPage() {
 
   const folderId = folder?.id ?? ''
   const filesQuery = useQuery({
-    queryKey: ['files', taskId, view, grade, gradeMode, folderId, q, ext, page],
-    queryFn: () => {
+    queryKey: ['files', taskId, rootFolderId, view, grade, gradeMode, folderId, q, ext, page],
+    queryFn: (): Promise<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }> => {
+      if (!taskId && rootFolderId) {
+        return api<{ items: FileItem[] }>(`/api/files/root-folders/${rootFolderId}/children`)
+      }
       const sp = new URLSearchParams()
       sp.set('view', view)
       sp.set('page', String(page))
@@ -108,17 +122,83 @@ export function FilesPage() {
       if (ext) sp.set('ext', ext)
       return api<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }>(`/api/files?${sp.toString()}`)
     },
-    enabled: Boolean(taskId),
+    enabled: Boolean(taskId || rootFolderId),
     placeholderData: (prev) => prev,
   })
 
   const foldersQuery = useQuery({
     queryKey: ['folders', taskId],
     queryFn: () => api<{ items: FileItem[] }>(`/api/files/folders?task_id=${taskId}`),
-    enabled: Boolean(taskId) && Boolean(moveTarget),
+    enabled: Boolean(taskId),
   })
 
-  const items = filesQuery.data?.items ?? []
+  const folderById = useMemo(() => {
+    const map = new Map<string, FileItem>()
+    for (const f of [...rootFolders, ...(foldersQuery.data?.items ?? []), ...Object.values(trail)]) map.set(f.id, f)
+    return map
+  }, [rootFolders, foldersQuery.data, trail])
+
+  // 从当前文件夹沿 parent_id 回溯，得到完整可点击路径
+  const folderChain = useMemo(() => {
+    const chain: FileItem[] = []
+    const seen = new Set<string>()
+    let current = folder
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id)
+      chain.unshift(current)
+      const parentId = current.parent_id
+      current = parentId ? folderById.get(parentId) ?? null : null
+    }
+    return chain
+  }, [folder, folderById])
+
+  const goToFolder = (target: FileItem | null) => {
+    // 记录走过的目录，保证多级根目录 / 任务子目录的面包屑始终能回溯到任意上级
+    if (target) setTrail((prev) => (prev[target.id] ? prev : { ...prev, [target.id]: target }))
+    setFolder(target)
+    setPage(1)
+    resetSelection()
+  }
+
+  // 返回父目录：文件夹 → 父文件夹；任务视图 → 文件根目录；年级聚合 → 全部年级
+  const goParent = () => {
+    if (folder) {
+      goToFolder(folder.parent_id ? folderById.get(folder.parent_id) ?? null : null)
+      return
+    }
+    if (grade) {
+      setGrade('')
+      setPage(1)
+      resetSelection()
+      return
+    }
+    if (taskId) {
+      setTaskId('')
+      setGrade('')
+      goToFolder(null)
+    }
+  }
+
+  // 返回根目录：任何层级都直接回到与任务同级的文件根目录
+  const goRoot = () => {
+    setTaskId('')
+    setGrade('')
+    goToFolder(null)
+  }
+
+  const atRoot = !taskId && !folder && !grade
+  const canGoParent = Boolean(folder || taskId || grade)
+
+  const rawItems = filesQuery.data?.items ?? []
+  const items = useMemo(() => {
+    if (taskId || !rootFolderId) return rawItems
+    const keyword = q.trim().toLowerCase()
+    return rawItems.filter((i) => {
+      if (keyword && !`${i.name} ${i.owner_name ?? ''} ${i.logical_path}`.toLowerCase().includes(keyword)) return false
+      if (ext && i.ext.toLowerCase() !== ext) return false
+      return true
+    })
+  }, [rawItems, taskId, rootFolderId, q, ext])
   const total = filesQuery.data?.page?.total ?? 0
   const allSelected = items.length > 0 && items.every((i) => selected.includes(i.id))
 
@@ -130,6 +210,7 @@ export function FilesPage() {
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['files'] })
+    void qc.invalidateQueries({ queryKey: ['root-folders'] })
     void qc.invalidateQueries({ queryKey: ['task', taskId] })
   }
 
@@ -218,13 +299,28 @@ export function FilesPage() {
     refresh()
   }
 
+  // 新建文件夹的落点：始终与「任务文件夹同级」。
+  // 在根目录文件夹内则建在该文件夹里；在任务视图 / 任务子目录内，则建到任务所在目录
+  // （即文件根目录），不会侵入任务本身的数据结构。
+  const folderTarget = useMemo(() => {
+    const inTaskContext = Boolean(taskId) || Boolean(folder?.task_id)
+    if (inTaskContext) {
+      return { taskId: '', parentId: '', label: '文件根目录（与任务文件夹同级）' }
+    }
+    if (folder) {
+      return { taskId: '', parentId: folder.id, label: `「${folder.name}」目录内` }
+    }
+    return { taskId: '', parentId: '', label: '文件根目录（与任务文件夹同级）' }
+  }, [taskId, folder])
+
   const doCreateFolder = async () => {
-    if (!folderName.trim() || !taskId) return
+    const name = folderName.trim()
+    if (!name) return
     setBusy(true)
     try {
       await api('/api/files/folders', {
         method: 'POST',
-        body: { task_id: taskId, parent_id: folder?.id ?? '', name: folderName.trim() },
+        body: { task_id: folderTarget.taskId, parent_id: folderTarget.parentId, name },
       })
       toast.success('文件夹已创建')
       setFolderModal(false)
@@ -298,10 +394,17 @@ export function FilesPage() {
             <Button size="sm" variant="secondary" icon={<FolderInput size={14} />} disabled={!taskId} onClick={() => void doExportList()}>
               导出清单
             </Button>
-            <Button size="sm" variant="secondary" icon={<FolderPlus size={14} />} onClick={() => setFolderModal(true)} disabled={!taskId}>
+            <Button size="sm" variant="secondary" icon={<FolderPlus size={14} />} onClick={() => setFolderModal(true)}>
               新建文件夹
             </Button>
-            <Button size="sm" variant="primary" icon={<UploadCloud size={14} />} onClick={() => setUploadOpen(true)} disabled={!taskId}>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<UploadCloud size={14} />}
+              onClick={() => setUploadOpen(true)}
+              disabled={!taskId && !folder}
+              title={!taskId && !folder ? '请先进入根目录文件夹' : undefined}
+            >
               上传文件
             </Button>
           </>
@@ -405,68 +508,116 @@ export function FilesPage() {
         </div>
       )}
 
-      <div className={styles.crumbs}>
-        <button
-          className={styles.crumbBtn}
-          onClick={() => { setTaskId(''); setFolder(null); setGrade(''); setPage(1); resetSelection() }}
-        >
-          文件根目录
-        </button>
-        {taskId && (
-          <>
-            <span className={styles.sep}>/</span>
-            <button
-              className={styles.crumbBtn}
-              onClick={() => { setFolder(null); setGrade(''); setPage(1); resetSelection() }}
-            >
-              {currentTask?.title ?? '任务'}
-            </button>
-          </>
-        )}
-        {grade && (
-          <>
-            <span className={styles.sep}>/</span>
-            <button className={styles.crumbBtn} onClick={() => setFolder(null)}>{grade}</button>
-          </>
-        )}
-        {folder && (
-          <>
-            <span className={styles.sep}>/</span>
-            <span className={styles.crumbCurrent}>{folder.name}</span>
-          </>
+      <div className={styles.pathBar}>
+        <div className={styles.navBtns}>
+          <button
+            className={styles.backBtn}
+            onClick={goParent}
+            disabled={!canGoParent}
+            title={canGoParent ? '返回上一级目录' : '已在根目录'}
+          >
+            <ChevronLeft size={13} /> 返回父目录
+          </button>
+          <button className={styles.rootBtn} onClick={goRoot} disabled={atRoot} title="返回文件根目录">
+            <Home size={13} /> 返回根目录
+          </button>
+        </div>
+        <div className={styles.crumbs}>
+          <button
+            className={cx(styles.crumbBtn, atRoot && styles.crumbHome)}
+            onClick={goRoot}
+            title="文件根目录"
+          >
+            文件根目录
+          </button>
+          {taskId && (
+            <>
+              <span className={styles.sep}>/</span>
+              <button
+                className={styles.crumbBtn}
+                onClick={() => { setGrade(''); goToFolder(null) }}
+                title={currentTask?.title ?? '任务'}
+              >
+                {currentTask?.title ?? '任务'}
+              </button>
+            </>
+          )}
+          {grade && (
+            <>
+              <span className={styles.sep}>/</span>
+              <button className={styles.crumbBtn} onClick={() => goToFolder(null)} title={grade}>{grade}</button>
+            </>
+          )}
+          {folderChain.map((f, index) => {
+            const isCurrent = index === folderChain.length - 1
+            const fullPath = f.logical_path || f.name
+            return (
+              <span key={f.id} className={styles.crumbPart}>
+                <span className={styles.sep}>/</span>
+                {isCurrent ? (
+                  <span className={styles.crumbCurrent} title={fullPath}>{f.name}</span>
+                ) : (
+                  <button className={styles.crumbBtn} title={fullPath} onClick={() => goToFolder(f)}>
+                    {f.name}
+                  </button>
+                )}
+              </span>
+            )
+          })}
+        </div>
+        {!atRoot && (
+          <span className={styles.pathHint} title={folder ? folder.logical_path : currentTask?.title}>
+            {folder ? folder.logical_path : currentTask?.title ? `${currentTask.title}` : ''}
+          </span>
         )}
       </div>
 
-      {!taskId && (
-        tasksQuery.isLoading ? (
-          <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
-        ) : tasks.length === 0 ? (
-          <EmptyState icon={<Folder size={26} strokeWidth={1.4} />} title="暂无任务文件夹" hint="请先在收集任务中发布任务，根目录会自动按任务生成文件夹。" />
-        ) : (
-          <div className={styles.folderGrid}>
-            {tasks.map((t) => (
-              <button
-                key={t.id}
-                className={styles.folderCard}
-                onClick={() => { setTaskId(t.id); setFolder(null); setGrade(''); setPage(1); resetSelection() }}
-              >
-                <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
-                <span className={styles.folderMeta}>
-                  <span className={styles.folderName}>{t.title}</span>
-                  <span className={styles.folderSub}>
-                    {t.status === 'active' ? '进行中' : t.status === 'closed' ? '已截止' : '已归档'}
-                    {' · '}{t.stats?.file_count ?? 0} 份文件
-                    {' · '}{formatDateTime(t.end_time)} 截止
+      {!taskId && !folder && (
+        <>
+          {topRootFolders.length > 0 && (
+            <div className={styles.folderGrid} style={{ marginBottom: 18 }}>
+              {topRootFolders.map((f) => (
+                <button key={f.id} className={styles.folderCard} onClick={() => goToFolder(f)}>
+                  <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
+                  <span className={styles.folderMeta}>
+                    <span className={styles.folderName}>{f.name}</span>
+                    <span className={styles.folderSub}>{f.file_count ?? 0} 份文件 · 根目录文件夹</span>
                   </span>
-                </span>
-                <ChevronLeft size={14} className={styles.folderArrow} />
-              </button>
-            ))}
-          </div>
-        )
+                  <ChevronLeft size={14} style={{ transform: 'rotate(180deg)', color: 'var(--color-text-muted)' }} />
+                </button>
+              ))}
+            </div>
+          )}
+          {tasksQuery.isLoading ? (
+            <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
+          ) : tasks.length === 0 && topRootFolders.length === 0 ? (
+            <EmptyState icon={<Folder size={26} strokeWidth={1.4} />} title="根目录还没有文件夹" hint="点击上方「新建文件夹」创建与任务同级的目录，或先在收集任务中发布任务。" />
+          ) : tasks.length > 0 ? (
+            <div className={styles.folderGrid}>
+              {tasks.map((t) => (
+                <button
+                  key={t.id}
+                  className={styles.folderCard}
+                  onClick={() => { setTaskId(t.id); setFolder(null); setGrade(''); setPage(1); resetSelection() }}
+                >
+                  <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
+                  <span className={styles.folderMeta}>
+                    <span className={styles.folderName}>{t.title}</span>
+                    <span className={styles.folderSub}>
+                      {t.status === 'active' ? '进行中' : t.status === 'closed' ? '已截止' : '已归档'}
+                      {' · '}{t.stats?.file_count ?? 0} 份文件
+                      {' · '}{formatDateTime(t.end_time)} 截止
+                    </span>
+                  </span>
+                  <ChevronLeft size={14} className={styles.folderArrow} />
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </>
       )}
 
-      {taskId && selected.length > 0 && (
+      {(taskId || rootFolderId) && selected.length > 0 && (
         <div className={styles.selectionBar}>
           <span>已选择 {selected.length} 项</span>
           <div className={styles.selectionActions}>
@@ -481,18 +632,18 @@ export function FilesPage() {
         <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
       )}
 
-      {taskId && !filesQuery.isLoading && items.length === 0 && (
+      {(taskId || rootFolderId) && !filesQuery.isLoading && items.length === 0 && (
         <EmptyState
           icon={<Image size={26} strokeWidth={1.4} />}
           title="这里还没有文件"
-          hint="支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。"
+          hint={rootFolderId ? '点击右上角「上传文件」把材料放入这个根目录文件夹。' : '支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。'}
         />
       )}
 
       {items.some((i) => i.aggregate) && (
         <div className={styles.grades}>
           {items.filter((i) => i.aggregate).map((i) => (
-            <button key={i.id} className={styles.gradeCard} onClick={() => { setGrade(i.grade); setGradeMode('files'); setPage(1) }}>
+            <button key={i.id} className={styles.gradeCard} onClick={() => { setGrade(i.grade); setGradeMode('files'); setFolder(null); setPage(1); resetSelection() }}>
               <div className={styles.gradeName}>{i.name}</div>
               <div className={styles.gradeMeta}>
                 {i.child_count} 个班级 · {i.file_count} 份文件 · {formatBytes(i.size_total)}
@@ -505,7 +656,7 @@ export function FilesPage() {
       {items.some((i) => i.is_dir) && (
         <div className={styles.folderGrid} style={{ marginBottom: 14 }}>
           {items.filter((i) => i.is_dir).map((i) => (
-            <button key={i.id} className={styles.folderCard} onClick={() => { setFolder(i); resetSelection() }}>
+            <button key={i.id} className={styles.folderCard} onClick={() => goToFolder(i)}>
               <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
               <span className={styles.folderMeta}>
                 <span className={styles.folderName}>{i.name}</span>
@@ -617,10 +768,10 @@ export function FilesPage() {
         title="上传文件"
         description={folder ? `目标目录：${folder.name}` : '未进入具体文件夹时，团委上传的文件将归入任务公共目录 _committee_custom。'}
       >
-        {taskId && (
+        {(taskId || folder) && (
           <UploadPanel
             taskId={taskId}
-            folderId={folder?.kind === 'class_folder' || folder ? folder.id : ''}
+            folderId={folder?.id ?? ''}
             maxBytes={currentTask ? 4096 * 1024 * 1024 : undefined}
             onUploaded={() => refresh()}
           />
@@ -631,7 +782,7 @@ export function FilesPage() {
         open={folderModal}
         onClose={() => setFolderModal(false)}
         title="新建文件夹"
-        description={folder ? `在「${folder.name}」下创建` : '在任务根目录下创建'}
+        description={`将在 ${folderTarget.label} 创建；不会改变任务自身的目录结构与已有文件。`}
         footer={
           <>
             <Button variant="secondary" onClick={() => setFolderModal(false)}>取消</Button>

@@ -8,6 +8,7 @@ import { TaskDetailPage } from '@/pages/admin/TaskDetail'
 import { FilesPage } from '@/pages/admin/Files'
 import { TrashPage } from '@/pages/admin/Trash'
 import { AccountsPage } from '@/pages/admin/Accounts'
+import { IdentitiesPage } from '@/pages/admin/Identities'
 import { AuditPage } from '@/pages/admin/Audit'
 import { SettingsPage } from '@/pages/admin/Settings'
 import { WorkbenchPage } from '@/pages/secretary/Workbench'
@@ -107,6 +108,7 @@ export default function App() {
               <Route path="files" element={<FilesPage />} />
               <Route path="trash" element={<TrashPage />} />
               <Route path="accounts" element={<AccountsPage />} />
+              <Route path="identities" element={<IdentitiesPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>

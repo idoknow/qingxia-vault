@@ -3,6 +3,7 @@ package security
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -35,6 +36,30 @@ func ClientIP(r *http.Request) string {
 	return host
 }
 
+// chromeBrowserEvidence 判断 Chromium 请求是否来自真实浏览器。
+//
+// 局域网 HTTP 部署（如 http://192.168.x.x:5180）时浏览器处于非安全上下文，
+// 既不发送 Sec-CH-UA 也不发送 Sec-Fetch-*，但一定会带上页面来源 Referer。
+// 因此这里按「Sec-CH-UA / Sec-Fetch-Mode / 同源 Referer」任一存在即认定为浏览器，
+// 避免误杀正常的局域网访问；curl、python-requests、go-http-client 三者通常都没有同源 Referer。
+func chromeBrowserEvidence(r *http.Request) bool {
+	if r.Header.Get("Sec-CH-UA") != "" {
+		return true
+	}
+	if r.Header.Get("Sec-Fetch-Mode") != "" {
+		return true
+	}
+	ref := r.Header.Get("Referer")
+	if ref == "" {
+		return false
+	}
+	u, err := url.Parse(ref)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
 // LooksAutomated 基于请求头特征识别无头浏览器与自动化客户端。
 func LooksAutomated(r *http.Request) bool {
 	ua := strings.ToLower(r.UserAgent())
@@ -46,20 +71,18 @@ func LooksAutomated(r *http.Request) bool {
 			return true
 		}
 	}
+	if strings.Contains(ua, "electron") || strings.Contains(ua, "node-fetch") {
+		return true
+	}
+	ch := r.Header.Get("Sec-CH-UA")
+	if strings.Contains(ch, "Headless") {
+		return true
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Accept-Language") == "" {
 		return true
 	}
-	// Chromium 系浏览器必须携带 Sec-CH-UA，自动化环境常缺失或与 UA 不一致。
-	if strings.Contains(ua, "chrome/") {
-		ch := r.Header.Get("Sec-CH-UA")
-		if ch == "" {
-			return true
-		}
-		if strings.Contains(ch, "Headless") {
-			return true
-		}
-	}
-	if strings.Contains(ua, "electron") || strings.Contains(ua, "node-fetch") {
+	// Chromium 系浏览器需要有真实浏览器证据
+	if strings.Contains(ua, "chrome/") && !chromeBrowserEvidence(r) {
 		return true
 	}
 	return false

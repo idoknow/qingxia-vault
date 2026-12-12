@@ -42,18 +42,44 @@ func (a *App) uploadInit(c *gin.Context) {
 		return
 	}
 	u := a.currentUser(c)
-	task, err := a.taskAccessible(req.TaskID, u)
-	if err != nil {
-		response.Fail(c, http.StatusForbidden, "FORBIDDEN", err.Error())
-		return
-	}
-	if task.Status != model.TaskActive || time.Now().After(task.EndTime) {
-		response.BadRequest(c, "任务已结束或已截止，无法继续上传")
-		return
+	var task *model.Task
+	var folder *model.FileNode
+	var err error
+	if req.TaskID != "" {
+		accessible, err := a.taskAccessible(req.TaskID, u)
+		if err != nil {
+			response.Fail(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		if accessible.Status != model.TaskActive || time.Now().After(accessible.EndTime) {
+			response.BadRequest(c, "任务已结束或已截止，无法继续上传")
+			return
+		}
+		task = accessible
+	} else {
+		if req.FolderID == "" {
+			response.BadRequest(c, "根目录上传请先进入目标文件夹")
+			return
+		}
+		id, ok := parseUUID(req.FolderID)
+		if !ok {
+			response.BadRequest(c, "目标目录不合法")
+			return
+		}
+		var rootFolder model.FileNode
+		if err := a.DB.First(&rootFolder, "id = ? AND task_id IS NULL AND is_dir = true AND is_deleted = false", id).Error; err != nil {
+			response.BadRequest(c, "目标目录不存在")
+			return
+		}
+		folder = &rootFolder
 	}
 	name := storage.SecureFileName(req.FileName)
 	ext := security.ExtOf(name)
-	if err := security.ValidateExtension(ext, []string(task.AllowedExtensions)); err != nil {
+	var allowed []string
+	if task != nil {
+		allowed = []string(task.AllowedExtensions)
+	}
+	if err := security.ValidateExtension(ext, allowed); err != nil {
 		response.BadRequest(c, err.Error())
 		return
 	}
@@ -67,17 +93,20 @@ func (a *App) uploadInit(c *gin.Context) {
 		return
 	}
 
-	folder, err := a.resolveUploadFolder(task, u, req.FolderID)
-	if err != nil {
-		response.BadRequest(c, err.Error())
-		return
+	if task != nil {
+		folder, err = a.resolveUploadFolder(task, u, req.FolderID)
+		if err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
 	}
 
 	// 秒传：同任务内已存在相同摘要的物理文件时直接建立元数据引用。
-	if sha != "" {
+	if sha != "" && task != nil {
 		var existing model.FileNode
-		if res := a.DB.Where("task_id = ? AND sha256 = ? AND size_bytes = ? AND is_dir = false AND is_deleted = false",
-			task.ID, sha, req.Size).Limit(1).Find(&existing); res.Error == nil && res.RowsAffected > 0 {
+		q := a.DB.Where("task_id = ? AND sha256 = ? AND size_bytes = ? AND is_dir = false AND is_deleted = false",
+			task.ID, sha, req.Size)
+		if res := q.Limit(1).Find(&existing); res.Error == nil && res.RowsAffected > 0 {
 			node, err := a.createInstantNode(task, u, folder, &existing, name)
 			if err != nil {
 				response.ServerError(c, "秒传失败")
@@ -95,8 +124,14 @@ func (a *App) uploadInit(c *gin.Context) {
 
 	// 断点续传：复用同一用户对同一文件的未完成会话。
 	var session model.UploadSession
-	if res := a.DB.Where(`user_id = ? AND task_id = ? AND file_name = ? AND size_bytes = ? AND sha256 = ? AND status = ?`,
-		u.ID, task.ID, name, req.Size, sha, uploadStatusPending).Order("created_at DESC").Limit(1).Find(&session); res.Error == nil && res.RowsAffected > 0 {
+	sq := a.DB.Where("user_id = ? AND file_name = ? AND size_bytes = ? AND sha256 = ? AND status = ?",
+		u.ID, name, req.Size, sha, uploadStatusPending)
+	if task == nil {
+		sq = sq.Where("task_id IS NULL")
+	} else {
+		sq = sq.Where("task_id = ?", task.ID)
+	}
+	if res := sq.Order("created_at DESC").Limit(1).Find(&session); res.Error == nil && res.RowsAffected > 0 {
 		uploaded := a.chunkIndexes(session.ID)
 		key, _ := a.RDB.Get(c.Request.Context(), "uplk:"+session.ID).Result()
 		response.OK(c, gin.H{
@@ -130,7 +165,7 @@ func (a *App) uploadInit(c *gin.Context) {
 		return
 	}
 	session = model.UploadSession{
-		ID: uuid.NewString(), TaskID: task.ID, UserID: u.ID, FolderID: &folder.ID,
+		ID: uuid.NewString(), TaskID: optionalString(req.TaskID), UserID: u.ID, FolderID: &folder.ID,
 		FileName: name, SizeBytes: req.Size, SHA256: sha, ChunkSize: chunkSize, TotalChunks: total,
 		EncryptedDEK: wrapped, Status: uploadStatusPending,
 	}
@@ -192,7 +227,7 @@ func (a *App) resolveUploadFolder(task *model.Task, u *model.User, folderID stri
 		return nil, err
 	}
 	folder = model.FileNode{
-		ID: uuid.NewString(), TaskID: task.ID, ParentID: &root.ID, Name: "_committee_custom",
+		ID: uuid.NewString(), TaskID: &task.ID, ParentID: &root.ID, Name: "_committee_custom",
 		IsDir: true, Kind: "committee_folder", LogicalPath: task.Title + "/_committee_custom",
 	}
 	if err := a.DB.Create(&folder).Error; err != nil {
@@ -423,14 +458,18 @@ func (a *App) uploadComplete(c *gin.Context) {
 		response.BadRequest(c, "上传会话已处理")
 		return
 	}
-	var task model.Task
-	if err := a.DB.First(&task, "id = ?", session.TaskID).Error; err != nil {
-		response.ServerError(c, "任务不存在")
-		return
-	}
-	if task.Status != model.TaskActive || time.Now().After(task.EndTime) {
-		response.BadRequest(c, "任务已结束，无法提交上传")
-		return
+	var task *model.Task
+	if session.TaskID != nil {
+		var t model.Task
+		if err := a.DB.First(&t, "id = ?", *session.TaskID).Error; err != nil {
+			response.ServerError(c, "任务不存在")
+			return
+		}
+		if t.Status != model.TaskActive || time.Now().After(t.EndTime) {
+			response.BadRequest(c, "任务已结束，无法提交上传")
+			return
+		}
+		task = &t
 	}
 	folderID := ""
 	if session.FolderID != nil {
@@ -452,13 +491,26 @@ func (a *App) uploadComplete(c *gin.Context) {
 		return
 	}
 	subDir := "_committee_custom"
-	if folder.Kind == "class_folder" {
-		subDir = folder.Name
-	} else if folder.ParentID != nil {
-		// 自定义目录沿用其上层物理位置，退化为任务根目录下的自定义目录。
-		subDir = "_committee_custom"
+	storageDir := "_root"
+	switch {
+	case folder.Kind == "class_folder":
+		subDir = storage.SecureFileName(folder.Name)
+	case task == nil:
+		// 与任务同级的根目录文件夹：不管嵌套多深，物理目录都归到最上层文件夹下。
+		top := folder
+		for i := 0; i < 32 && top.ParentID != nil; i++ {
+			var parent model.FileNode
+			if err := a.DB.First(&parent, "id = ?", *top.ParentID).Error; err != nil {
+				break
+			}
+			top = parent
+		}
+		subDir = storage.SecureFileName(top.Name)
 	}
-	blobPath := a.Store.NewBlobPath(task.RootDir, subDir, uuid.NewString())
+	if task != nil {
+		storageDir = task.RootDir
+	}
+	blobPath := a.Store.NewBlobPath(storageDir, subDir, uuid.NewString())
 	abs, err := a.Store.Abs(blobPath)
 	if err != nil {
 		response.ServerError(c, "存储路径不合法")
@@ -516,8 +568,12 @@ func (a *App) uploadComplete(c *gin.Context) {
 	reader.Close()
 	if scanErr != nil {
 		a.Store.Remove(blobPath)
+		auditTaskID, auditTaskName := "", "根目录"
+		if task != nil {
+			auditTaskID, auditTaskName = task.ID, task.Title
+		}
 		a.audit(c, "SECURITY", u.DisplayName()+" · 上传文件被隔离 · "+session.FileName, map[string]any{
-			"task_id": task.ID, "file": session.FileName, "reason": scanErr.Error(), "action": "quarantine",
+			"task_id": auditTaskID, "task_name": auditTaskName, "file": session.FileName, "reason": scanErr.Error(), "action": "quarantine",
 		}, u)
 		response.Fail(c, http.StatusUnprocessableEntity, "VIRUS_DETECTED", "文件未通过安全检测，已隔离销毁")
 		return
@@ -532,7 +588,7 @@ func (a *App) uploadComplete(c *gin.Context) {
 	ext := security.ExtOf(session.FileName)
 	nodeID := uuid.NewString()
 	node := model.FileNode{
-		ID: nodeID, TaskID: task.ID, ParentID: &folder.ID, OwnerUserID: &u.ID,
+		ID: nodeID, TaskID: session.TaskID, ParentID: &folder.ID, OwnerUserID: &u.ID,
 		Grade: u.Grade, ClassName: u.ClassName, Name: session.FileName, IsDir: false, Kind: "file",
 		MimeType: security.MimeOf(ext), Ext: ext, SizeBytes: session.SizeBytes, SHA256: sum,
 		StoragePath: blobPath, EncryptedDEK: session.EncryptedDEK,
@@ -550,13 +606,19 @@ func (a *App) uploadComplete(c *gin.Context) {
 		response.ServerError(c, "文件入库失败")
 		return
 	}
-	a.afterFileCreated(&task, u, &node)
+	if task != nil {
+		a.afterFileCreated(task, u, &node)
+	}
 	if dir, err := a.Store.Abs(a.chunkDir(session.ID)); err == nil {
 		_ = os.RemoveAll(dir)
 	}
 	_ = a.RDB.Del(context.Background(), "uplk:"+session.ID)
+	auditTaskID, auditTaskName := "", "根目录"
+	if task != nil {
+		auditTaskID, auditTaskName = task.ID, task.Title
+	}
 	a.audit(c, "UPLOAD", u.DisplayName()+" · 上传文件 · "+session.FileName, map[string]any{
-		"task_id": task.ID, "task_name": task.Title, "class_name": u.Grade + u.ClassName,
+		"task_id": auditTaskID, "task_name": auditTaskName, "class_name": u.Grade + u.ClassName,
 		"file_count": 1, "files": []string{session.FileName},
 		"type_distribution": map[string]int{ext: 1}, "size_bytes": session.SizeBytes,
 	}, u)
@@ -582,7 +644,7 @@ func (a *App) createInstantNode(task *model.Task, u *model.User, folder *model.F
 		finalName = strings.TrimSuffix(finalName, ext) + " (秒传" + time.Now().Format("150405") + ")" + ext
 	}
 	node := model.FileNode{
-		ID: uuid.NewString(), TaskID: task.ID, ParentID: &folder.ID, OwnerUserID: &u.ID,
+		ID: uuid.NewString(), TaskID: &task.ID, ParentID: &folder.ID, OwnerUserID: &u.ID,
 		Grade: u.Grade, ClassName: u.ClassName, Name: finalName, IsDir: false, Kind: "file",
 		MimeType: src.MimeType, Ext: src.Ext, SizeBytes: src.SizeBytes, SHA256: src.SHA256,
 		StoragePath: src.StoragePath, EncryptedDEK: src.EncryptedDEK,

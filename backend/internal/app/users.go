@@ -30,17 +30,30 @@ type userDTO struct {
 	Grade              string    `json:"grade"`
 	ClassName          string    `json:"class_name"`
 	Role               string    `json:"role"`
+	IdentityTypeID     string    `json:"identity_type_id"`
+	IdentityName       string    `json:"identity_name"`
+	IdentityCode       string    `json:"identity_code"`
 	MustChangePassword bool      `json:"must_change_password"`
 	Status             string    `json:"status"`
 	BanReason          string    `json:"ban_reason"`
 	CreatedAt          time.Time `json:"created_at"`
 }
 
-func toUserDTO(u model.User) userDTO {
-	return userDTO{
+func (a *App) toUserDTO(u model.User) userDTO {
+	dto := userDTO{
 		ID: u.ID, StudentNo: u.StudentNo, Name: u.Name, Grade: u.Grade, ClassName: u.ClassName,
-		Role: u.Role, MustChangePassword: u.MustChangePassword, Status: u.Status, BanReason: u.BanReason, CreatedAt: u.CreatedAt,
+		Role: u.Role, MustChangePassword: u.MustChangePassword, Status: u.Status, BanReason: u.BanReason,
+		CreatedAt: u.CreatedAt,
 	}
+	if u.IdentityTypeID != nil && *u.IdentityTypeID != "" {
+		dto.IdentityTypeID = *u.IdentityTypeID
+		var t model.IdentityType
+		if err := a.DB.Select("name", "code").First(&t, "id = ?", *u.IdentityTypeID).Error; err == nil {
+			dto.IdentityName = t.Name
+			dto.IdentityCode = t.Code
+		}
+	}
+	return dto
 }
 
 func (a *App) listUsers(c *gin.Context) {
@@ -57,6 +70,16 @@ func (a *App) listUsers(c *gin.Context) {
 	}
 	if status := c.Query("status"); status != "" {
 		q = q.Where("status = ?", status)
+	}
+	if identity := strings.TrimSpace(c.Query("identity_type_id")); identity != "" {
+		if identity == "none" {
+			q = q.Where("identity_type_id IS NULL")
+		} else if id, ok := parseUUID(identity); ok {
+			q = q.Where("identity_type_id = ?", id)
+		}
+	}
+	if identityCode := strings.TrimSpace(c.Query("identity_code")); identityCode != "" {
+		q = q.Where("identity_type_id IN (SELECT id FROM identity_types WHERE code = ?)", identityCode)
 	}
 	if kw := strings.TrimSpace(c.Query("keyword")); kw != "" {
 		like := "%" + kw + "%"
@@ -75,7 +98,7 @@ func (a *App) listUsers(c *gin.Context) {
 	}
 	items := make([]userDTO, 0, len(rows))
 	for _, u := range rows {
-		items = append(items, toUserDTO(u))
+		items = append(items, a.toUserDTO(u))
 	}
 	response.OK(c, gin.H{
 		"items": items,
@@ -98,12 +121,13 @@ func (a *App) listClasses(c *gin.Context) {
 }
 
 type createUserReq struct {
-	StudentNo  string `json:"student_no"`
-	Name       string `json:"name"`
-	Grade      string `json:"grade"`
-	ClassName  string `json:"class_name"`
-	Role       string `json:"role"`
-	MustChange *bool  `json:"must_change_password"`
+	StudentNo      string `json:"student_no"`
+	Name           string `json:"name"`
+	Grade          string `json:"grade"`
+	ClassName      string `json:"class_name"`
+	Role           string `json:"role"`
+	IdentityTypeID string `json:"identity_type_id"`
+	MustChange     *bool  `json:"must_change_password"`
 }
 
 func (a *App) createUser(c *gin.Context) {
@@ -140,10 +164,16 @@ func (a *App) createUser(c *gin.Context) {
 	if req.MustChange != nil && actor.Role == model.RoleSuperAdmin {
 		mustChange = *req.MustChange
 	}
+	identityID, err := a.resolveIdentityTypeID(req.IdentityTypeID, req.Role)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 	u := model.User{
 		ID: uuid.NewString(), StudentNo: strings.TrimSpace(req.StudentNo), Name: strings.TrimSpace(req.Name),
 		Grade: strings.TrimSpace(req.Grade), ClassName: strings.TrimSpace(req.ClassName), Role: req.Role,
-		PasswordHash: hash, MustChangePassword: mustChange, Status: model.StatusActive,
+		IdentityTypeID: identityID,
+		PasswordHash:   hash, MustChangePassword: mustChange, Status: model.StatusActive,
 	}
 	if err := a.DB.Create(&u).Error; err != nil {
 		response.ServerError(c, "创建账号失败")
@@ -154,7 +184,7 @@ func (a *App) createUser(c *gin.Context) {
 		"action": "create_user",
 	}, actor)
 	response.Created(c, gin.H{
-		"user":             toUserDTO(u),
+		"user":             a.toUserDTO(u),
 		"initial_password": password,
 		"notice":           "初始密码仅本次显示，请立即导出分发；数据库仅保存 Argon2id 哈希。",
 	})
@@ -186,6 +216,31 @@ func (a *App) validateUserInput(actor *model.User, role, studentNo, grade, class
 		return fmt.Errorf("班级不能为空")
 	}
 	return nil
+}
+
+// resolveIdentityTypeID 校验并返回账号身份；留空时按角色取系统默认身份。
+func (a *App) resolveIdentityTypeID(input, role string) (*string, error) {
+	id := strings.TrimSpace(input)
+	if id == "" {
+		code := model.RoleSecretary
+		if role == model.RoleCommittee || role == model.RoleSuperAdmin {
+			code = "committee"
+		}
+		var t model.IdentityType
+		if err := a.DB.First(&t, "code = ?", code).Error; err != nil {
+			return nil, nil
+		}
+		return &t.ID, nil
+	}
+	parsed, ok := parseUUID(id)
+	if !ok {
+		return nil, fmt.Errorf("身份不合法")
+	}
+	var t model.IdentityType
+	if err := a.DB.First(&t, "id = ?", parsed).Error; err != nil {
+		return nil, fmt.Errorf("身份不存在")
+	}
+	return &t.ID, nil
 }
 
 func (a *App) studentNoExists(studentNo, excludeID string) (bool, error) {
@@ -359,13 +414,14 @@ func (a *App) batchRows(c *gin.Context, actor *model.User, rows []importRow) {
 }
 
 type updateUserReq struct {
-	StudentNo *string `json:"student_no"`
-	Name      *string `json:"name"`
-	Grade     *string `json:"grade"`
-	ClassName *string `json:"class_name"`
-	Status    *string `json:"status"`
-	BanReason *string `json:"ban_reason"`
-	Role      *string `json:"role"`
+	StudentNo      *string `json:"student_no"`
+	Name           *string `json:"name"`
+	Grade          *string `json:"grade"`
+	ClassName      *string `json:"class_name"`
+	Status         *string `json:"status"`
+	BanReason      *string `json:"ban_reason"`
+	Role           *string `json:"role"`
+	IdentityTypeID *string `json:"identity_type_id"`
 }
 
 func (a *App) updateUser(c *gin.Context) {
@@ -476,6 +532,30 @@ func (a *App) updateUser(c *gin.Context) {
 		before["role"] = target.Role
 		updates["role"] = *req.Role
 	}
+	if req.IdentityTypeID != nil {
+		if target.Role == model.RoleSuperAdmin && actor.Role != model.RoleSuperAdmin {
+			response.Fail(c, http.StatusForbidden, "FORBIDDEN", "无权修改超级管理员身份")
+			return
+		}
+		idStr := strings.TrimSpace(*req.IdentityTypeID)
+		if idStr == "" {
+			before["identity_type_id"] = target.IdentityTypeID
+			updates["identity_type_id"] = nil
+		} else {
+			parsed, ok := parseUUID(idStr)
+			if !ok {
+				response.BadRequest(c, "身份不合法")
+				return
+			}
+			var it model.IdentityType
+			if err := a.DB.First(&it, "id = ?", parsed).Error; err != nil {
+				response.BadRequest(c, "身份不存在")
+				return
+			}
+			before["identity_type_id"] = target.IdentityTypeID
+			updates["identity_type_id"] = it.ID
+		}
+	}
 	if err := a.DB.Model(&model.User{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		response.ServerError(c, "更新账号失败")
 		return
@@ -484,7 +564,7 @@ func (a *App) updateUser(c *gin.Context) {
 		"target_user": target.StudentNo, "before": before, "after": updates, "action": "update_user",
 	}, actor)
 	a.DB.First(&target, "id = ?", id)
-	response.OK(c, gin.H{"user": toUserDTO(target)})
+	response.OK(c, gin.H{"user": a.toUserDTO(target)})
 }
 
 // banUser 封禁账号并记录理由；理由会随登录拒绝信息展示给用户。
@@ -539,7 +619,7 @@ func (a *App) banUser(c *gin.Context) {
 	}, actor)
 	target.Status = model.StatusBanned
 	target.BanReason = reason
-	response.OK(c, gin.H{"user": toUserDTO(target)})
+	response.OK(c, gin.H{"user": a.toUserDTO(target)})
 }
 
 // unbanUser 解除封禁并清空封禁理由。
@@ -578,7 +658,7 @@ func (a *App) unbanUser(c *gin.Context) {
 	}, actor)
 	target.Status = model.StatusActive
 	target.BanReason = ""
-	response.OK(c, gin.H{"user": toUserDTO(target)})
+	response.OK(c, gin.H{"user": a.toUserDTO(target)})
 }
 
 func (a *App) deleteUser(c *gin.Context) {

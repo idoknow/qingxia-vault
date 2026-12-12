@@ -1,5 +1,40 @@
 export type Role = 'super_admin' | 'committee' | 'secretary'
 
+export type IdentityScopeType = 'global' | 'grade' | 'class'
+
+export interface IdentityType {
+  id: string
+  name: string
+  code: string
+  sort_order?: number
+  is_system?: boolean
+  member_count?: number
+}
+
+export interface IdentityGroup {
+  id: string
+  name: string
+  identity_type_id: string
+  identity_name: string
+  identity_code?: string
+  scope_type: IdentityScopeType
+  grade: string
+  class_name: string
+  note: string
+  scope_label: string
+  member_count: number
+  created_at?: string
+}
+
+export interface IdentityGroupOptions {
+  identity_types: IdentityType[]
+  global: IdentityGroup[]
+  grade: IdentityGroup[]
+  class: IdentityGroup[]
+  grades: string[]
+  classes: { grade: string; class_name: string; total: number }[]
+}
+
 export interface User {
   id: string
   student_no: string
@@ -7,6 +42,9 @@ export interface User {
   grade: string
   class_name: string
   role: Role
+  identity_type_id?: string
+  identity_name?: string
+  identity_code?: string
   must_change_password: boolean
   status: 'active' | 'disabled' | 'banned'
   ban_reason: string

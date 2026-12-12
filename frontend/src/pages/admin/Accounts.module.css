@@ -205,21 +205,31 @@
     grid-row: 1;
     text-align: right;
   }
+  /* 身份列 */
   .userTable td:nth-child(5) {
     grid-column: 2;
     grid-row: 2;
     text-align: right;
   }
+  /* 状态列 */
   .userTable td:nth-child(6) {
+    grid-column: 2;
+    grid-row: 3;
+    text-align: right;
+    font-size: 11px;
+  }
+  /* 密码状态列 */
+  .userTable td:nth-child(7) {
     grid-column: 1 / -1;
     grid-row: 4;
     font-size: 11px;
   }
-  .userTable td:nth-child(6)::before {
+  .userTable td:nth-child(7)::before {
     content: '密码 ';
     color: var(--color-text-muted);
   }
-  .userTable td:nth-child(7) {
+  /* 操作列 */
+  .userTable td:nth-child(8) {
     grid-column: 1 / -1;
     grid-row: 5;
     margin-top: 2px;

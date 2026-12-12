@@ -50,9 +50,36 @@ type fileItem struct {
 	Aggregate bool `json:"aggregate,omitempty"`
 }
 
+func nodeTaskID(n *model.FileNode) string {
+	if n == nil || n.TaskID == nil {
+		return ""
+	}
+	return *n.TaskID
+}
+
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func (a *App) findMoveParent(id string, node *model.FileNode) (model.FileNode, error) {
+	var parent model.FileNode
+	q := a.DB.Where("id = ? AND is_dir = true AND is_deleted = false", id)
+	if nodeTaskID(node) == "" {
+		q = q.Where("task_id IS NULL")
+	} else {
+		q = q.Where("task_id = ?", nodeTaskID(node))
+	}
+	err := q.First(&parent).Error
+	return parent, err
+}
+
 func (a *App) fileItemFromNode(n model.FileNode) fileItem {
+	taskID := nodeTaskID(&n)
 	item := fileItem{
-		ID: n.ID, TaskID: n.TaskID, ParentID: n.ParentID, Name: n.Name, IsDir: n.IsDir, Kind: n.Kind,
+		ID: n.ID, TaskID: taskID, ParentID: n.ParentID, Name: n.Name, IsDir: n.IsDir, Kind: n.Kind,
 		MimeType: n.MimeType, Ext: n.Ext, SizeBytes: n.SizeBytes, SHA256: n.SHA256,
 		LogicalPath: n.LogicalPath, Grade: n.Grade, ClassName: n.ClassName, OwnerID: n.OwnerUserID,
 		CreatedAt: n.CreatedAt, DeletedAt: n.DeletedAt,
@@ -64,9 +91,11 @@ func (a *App) fileItemFromNode(n model.FileNode) fileItem {
 			item.OwnerNo = u.StudentNo
 		}
 	}
-	var task model.Task
-	if err := a.DB.Select("title").First(&task, "id = ?", n.TaskID).Error; err == nil {
-		item.TaskTitle = task.Title
+	if taskID != "" {
+		var task model.Task
+		if err := a.DB.Select("title").First(&task, "id = ?", taskID).Error; err == nil {
+			item.TaskTitle = task.Title
+		}
 	}
 	if n.DeletedAt != nil {
 		remain := a.Cfg.TrashRetentionDays - int(time.Since(*n.DeletedAt).Hours()/24)
@@ -259,10 +288,10 @@ func (a *App) listClassFolders(c *gin.Context, taskID, folderID string, gradeFil
 		var count int64
 		var sum struct{ Total int64 }
 		a.DB.Model(&model.FileNode{}).
-			Where("task_id = ? AND owner_user_id = ? AND is_dir = false AND is_deleted = false", f.TaskID, *f.OwnerUserID).
+			Where("task_id = ? AND owner_user_id = ? AND is_dir = false AND is_deleted = false", nodeTaskID(&f), *f.OwnerUserID).
 			Count(&count)
 		a.DB.Model(&model.FileNode{}).Select("COALESCE(SUM(size_bytes),0) as total").
-			Where("task_id = ? AND owner_user_id = ? AND is_dir = false AND is_deleted = false", f.TaskID, *f.OwnerUserID).
+			Where("task_id = ? AND owner_user_id = ? AND is_dir = false AND is_deleted = false", nodeTaskID(&f), *f.OwnerUserID).
 			Scan(&sum)
 		item.FileCount = count
 		item.SizeTotal = sum.Total
@@ -303,26 +332,38 @@ func (a *App) createFolder(c *gin.Context) {
 		response.BadRequest(c, "参数格式不正确")
 		return
 	}
-	if _, ok := parseUUID(req.TaskID); !ok {
-		response.BadRequest(c, "任务 ID 不合法")
-		return
-	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" || strings.ContainsAny(name, `/\:*?"<>|`) {
 		response.BadRequest(c, "文件夹名称不合法")
 		return
 	}
-	var task model.Task
-	if err := a.DB.First(&task, "id = ?", req.TaskID).Error; err != nil {
-		response.Fail(c, http.StatusNotFound, "NOT_FOUND", "任务不存在")
-		return
+
+	var task *model.Task
+	var parentID *string
+	logicalPath := name
+	kind := "root_folder"
+	if req.TaskID != "" {
+		id, ok := parseUUID(req.TaskID)
+		if !ok {
+			response.BadRequest(c, "任务 ID 不合法")
+			return
+		}
+		var t model.Task
+		if err := a.DB.First(&t, "id = ?", id).Error; err != nil {
+			response.Fail(c, http.StatusNotFound, "NOT_FOUND", "任务不存在")
+			return
+		}
+		task = &t
+		root, err := a.ensureTaskRoot(task)
+		if err != nil {
+			response.ServerError(c, "任务目录初始化失败")
+			return
+		}
+		parentID = &root.ID
+		kind = "committee_folder"
+		logicalPath = t.Title + "/" + name
 	}
-	root, err := a.ensureTaskRoot(&task)
-	if err != nil {
-		response.ServerError(c, "任务目录初始化失败")
-		return
-	}
-	parentID := root.ID
+
 	if req.ParentID != "" {
 		pid, ok := parseUUID(req.ParentID)
 		if !ok {
@@ -330,21 +371,38 @@ func (a *App) createFolder(c *gin.Context) {
 			return
 		}
 		var parent model.FileNode
-		if err := a.DB.First(&parent, "id = ? AND task_id = ? AND is_dir = true AND is_deleted = false", pid, task.ID).Error; err != nil {
+		q := a.DB.Where("id = ? AND is_dir = true AND is_deleted = false", pid)
+		if task == nil {
+			q = q.Where("task_id IS NULL")
+		} else {
+			q = q.Where("task_id = ?", task.ID)
+		}
+		if err := q.First(&parent).Error; err != nil {
 			response.BadRequest(c, "父目录不存在")
 			return
 		}
-		parentID = parent.ID
+		parentID = &parent.ID
 	}
+
 	var dup int64
-	a.DB.Model(&model.FileNode{}).Where("parent_id = ? AND name = ? AND is_deleted = false", parentID, name).Count(&dup)
+	dupQ := a.DB.Model(&model.FileNode{}).Where("name = ? AND is_deleted = false", name)
+	if parentID == nil {
+		dupQ = dupQ.Where("parent_id IS NULL")
+	} else {
+		dupQ = dupQ.Where("parent_id = ?", *parentID)
+	}
+	dupQ.Count(&dup)
+	if dup == 0 && parentID == nil && task == nil {
+		// 根目录同时展示任务文件夹，避免与任务同名造成混淆。
+		a.DB.Model(&model.Task{}).Where("title = ?", name).Count(&dup)
+	}
 	if dup > 0 {
 		response.Fail(c, http.StatusConflict, "DUPLICATE_NAME", "同级目录下已存在同名文件或文件夹")
 		return
 	}
 	folder := model.FileNode{
-		ID: uuid.NewString(), TaskID: task.ID, ParentID: &parentID, Name: name, IsDir: true,
-		Kind: "committee_folder", LogicalPath: task.Title + "/" + name,
+		ID: uuid.NewString(), TaskID: optionalString(req.TaskID), ParentID: parentID, Name: name, IsDir: true,
+		Kind: kind, LogicalPath: logicalPath,
 	}
 	if err := a.DB.Create(&folder).Error; err != nil {
 		response.ServerError(c, "新建文件夹失败")
@@ -353,10 +411,49 @@ func (a *App) createFolder(c *gin.Context) {
 	folder.LogicalPath = a.rebuildLogicalPath(&folder, "")
 	a.DB.Model(&folder).Update("logical_path", folder.LogicalPath)
 	actor := a.currentUser(c)
+	auditTaskID := ""
+	if task != nil {
+		auditTaskID = task.ID
+	}
 	a.audit(c, "FILE", actor.DisplayName()+" · 新建文件夹 · "+name, map[string]any{
-		"task_id": task.ID, "folder_id": folder.ID, "action": "mkdir", "path": folder.LogicalPath,
+		"task_id": auditTaskID, "folder_id": folder.ID, "action": "mkdir", "path": folder.LogicalPath,
 	}, actor)
 	response.Created(c, gin.H{"folder": a.fileItemFromNode(folder)})
+}
+
+// listRootFolders 返回与任务同级的根目录文件夹。
+func (a *App) listRootFolders(c *gin.Context) {
+	var nodes []model.FileNode
+	if err := a.DB.Where("task_id IS NULL AND parent_id IS NULL AND is_dir = true AND is_deleted = false").
+		Order("name ASC").Find(&nodes).Error; err != nil {
+		response.ServerError(c, "查询根目录失败")
+		return
+	}
+	items := make([]fileItem, 0, len(nodes))
+	for _, n := range nodes {
+		item := a.fileItemFromNode(n)
+		ids := append([]string{n.ID}, a.descendantIDs(n.ID)...)
+		var count int64
+		a.DB.Model(&model.FileNode{}).Where("parent_id IN ? AND is_dir = false AND is_deleted = false", ids).Count(&count)
+		item.FileCount = count
+		items = append(items, item)
+	}
+	response.OK(c, gin.H{"items": items})
+}
+
+// listRootFolderChildren 返回根目录文件夹内的文件与子目录。
+func (a *App) listRootFolderChildren(c *gin.Context) {
+	id, ok := parseUUID(c.Param("id"))
+	if !ok {
+		response.BadRequest(c, "目录 ID 不合法")
+		return
+	}
+	var folder model.FileNode
+	if err := a.DB.First(&folder, "id = ? AND task_id IS NULL AND is_dir = true AND is_deleted = false", id).Error; err != nil {
+		response.Fail(c, http.StatusNotFound, "NOT_FOUND", "目录不存在")
+		return
+	}
+	a.listFolderChildren(c, &folder)
 }
 
 // listFolders 返回任务内全部文件夹节点，用于移动/复制的目标选择。
@@ -446,8 +543,8 @@ func (a *App) updateFile(c *gin.Context) {
 			response.BadRequest(c, "目标目录不合法")
 			return
 		}
-		var parent model.FileNode
-		if err := a.DB.First(&parent, "id = ? AND task_id = ? AND is_dir = true AND is_deleted = false", pid, node.TaskID).Error; err != nil {
+		parent, err := a.findMoveParent(pid, &node)
+		if err != nil {
 			response.BadRequest(c, "目标目录不存在")
 			return
 		}
@@ -524,8 +621,8 @@ func (a *App) copyFile(c *gin.Context) {
 			response.BadRequest(c, "目标目录不合法")
 			return
 		}
-		var parent model.FileNode
-		if err := a.DB.First(&parent, "id = ? AND task_id = ? AND is_dir = true AND is_deleted = false", pid, node.TaskID).Error; err != nil {
+		parent, err := a.findMoveParent(pid, &node)
+		if err != nil {
 			response.BadRequest(c, "目标目录不存在")
 			return
 		}
@@ -610,8 +707,8 @@ func (a *App) deleteFiles(c *gin.Context) {
 		}
 		total += len(ids)
 		names = append(names, node.Name)
-		if node.OwnerUserID != nil {
-			a.recountSubmission(node.TaskID, *node.OwnerUserID)
+		if node.OwnerUserID != nil && nodeTaskID(&node) != "" {
+			a.recountSubmission(nodeTaskID(&node), *node.OwnerUserID)
 		}
 	}
 	actor := a.currentUser(c)
@@ -699,9 +796,9 @@ func (a *App) restoreFiles(c *gin.Context) {
 		// 父目录已被移除时自动重建任务根/班级目录。
 		if node.ParentID != nil {
 			var parent model.FileNode
-			if err := a.DB.First(&parent, "id = ? AND is_deleted = false", *node.ParentID).Error; err != nil {
+			if err := a.DB.First(&parent, "id = ? AND is_deleted = false", *node.ParentID).Error; err != nil && nodeTaskID(&node) != "" {
 				var task model.Task
-				if err := a.DB.First(&task, "id = ?", node.TaskID).Error; err == nil {
+				if err := a.DB.First(&task, "id = ?", nodeTaskID(&node)).Error; err == nil {
 					if node.Kind == "class_folder" && node.OwnerUserID != nil {
 						var owner model.User
 						if err := a.DB.First(&owner, "id = ?", *node.OwnerUserID).Error; err == nil {
@@ -721,8 +818,8 @@ func (a *App) restoreFiles(c *gin.Context) {
 				a.DB.Model(&model.FileNode{}).Where("id IN ?", a.descendantIDs(node.ID)).
 					Updates(map[string]any{"is_deleted": false, "deleted_at": nil})
 			}
-			if node.OwnerUserID != nil {
-				a.recountSubmission(node.TaskID, *node.OwnerUserID)
+			if node.OwnerUserID != nil && nodeTaskID(&node) != "" {
+				a.recountSubmission(nodeTaskID(&node), *node.OwnerUserID)
 			}
 		}
 	}
@@ -779,8 +876,8 @@ func (a *App) purgeFiles(c *gin.Context) {
 			}
 		}
 		a.DB.Delete(&model.FileNode{}, "id IN ?", ids)
-		if node.OwnerUserID != nil {
-			a.recountSubmission(node.TaskID, *node.OwnerUserID)
+		if node.OwnerUserID != nil && nodeTaskID(&node) != "" {
+			a.recountSubmission(nodeTaskID(&node), *node.OwnerUserID)
 		}
 		purged += len(ids)
 		names = append(names, node.Name)
@@ -973,9 +1070,11 @@ func (a *App) exportFileList(c *gin.Context) {
 			name = m
 		}
 		taskTitle := ""
-		var t model.Task
-		if err := a.DB.Select("title").First(&t, "id = ?", n.TaskID).Error; err == nil {
-			taskTitle = t.Title
+		if nodeTaskID(&n) != "" {
+			var t model.Task
+			if err := a.DB.Select("title").First(&t, "id = ?", nodeTaskID(&n)).Error; err == nil {
+				taskTitle = t.Title
+			}
 		}
 		setSheetRow(f, sheet, i+2, []any{i + 1, n.Name, no, name, n.Grade, n.ClassName, ownerName, ownerNo,
 			strings.ToUpper(n.Ext), float64(n.SizeBytes) / 1024 / 1024, n.CreatedAt.Format("2006-01-02 15:04:05"), taskTitle, n.SHA256})

@@ -28,4 +28,5 @@ Thumbs.db
 # go
 backend/qingxia-vault
 backend/server.exe
+backend/devdeps.exe
 coverage.out

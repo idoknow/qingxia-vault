@@ -74,3 +74,195 @@
   max-height: 240px;
   overflow: auto;
 }
+
+/* ===== 身份组快速选择 ===== */
+.sourceSwitch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sourceBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-pill);
+  background: #fff;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  transition: all var(--transition-fast);
+}
+.sourceBtn:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+.sourceBtnActive {
+  background: var(--color-bg-inverse);
+  border-color: var(--color-bg-inverse);
+  color: #fff;
+}
+.sourceBtnActive:hover {
+  color: #fff;
+}
+.sourceFilter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border-default);
+  border-radius: var(--radius-sm, 8px);
+  background: #fff;
+  margin-bottom: 12px;
+}
+.inlineFilter {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.filterLabel {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  line-height: 36px;
+}
+.groupPickList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.groupCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm, 8px);
+  background: #fff;
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+.groupCard:hover {
+  border-color: var(--color-border-strong);
+}
+.groupCardActive {
+  border-color: var(--color-bg-inverse);
+  box-shadow: inset 0 0 0 1px var(--color-bg-inverse);
+}
+.groupCardMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.groupCardName {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupCardMeta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.groupCheck {
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.groupCheckActive {
+  background: var(--color-bg-inverse);
+  border-color: var(--color-bg-inverse);
+  color: #fff;
+}
+.groupEmptyHint {
+  grid-column: 1 / -1;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border-default);
+  border-radius: var(--radius-sm, 8px);
+  background: #fff;
+}
+.selectedBar {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--color-border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.selectedTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+.selectedChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-height: 26px;
+}
+.selectedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-inverse);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.selectedChip button {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.selectedChip button:hover {
+  background: rgba(255, 255, 255, 0.38);
+}
+.clearSelected {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  text-decoration: underline;
+}
+.clearSelected:hover {
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 640px) {
+  .groupPickList {
+    grid-template-columns: 1fr;
+  }
+  .inlineFilter {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .filterLabel {
+    line-height: 1.4;
+  }
+}

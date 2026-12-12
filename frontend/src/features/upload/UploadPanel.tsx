@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, FolderUp, Pause, Play, RotateCcw, Trash2, UploadCloud, X } from 'lucide-react'
+import { CheckCircle2, CircleAlert, FolderUp, Pause, Play, RotateCcw, Trash2, UploadCloud, X } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { cx } from '@/lib/cx'
 import { formatBytes } from '@/lib/format'
@@ -31,8 +31,11 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
   const [items, setItems] = useState<UploadItem[]>([])
   const [stats, setStats] = useState<UploadStats>(EMPTY_STATS)
   const [dragOver, setDragOver] = useState(false)
+  // 是否已点击「开始上传」：选择文件只入队，必须手动确认才开始传输
+  const [started, setStarted] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const dirInputRef = useRef<HTMLInputElement | null>(null)
+  const notifiedRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     const engine = new UploadEngine(taskId, folderId)
@@ -59,8 +62,6 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
     engineRef.current?.setFolder(folderId)
   }, [folderId])
 
-  const notifiedRef = useRef<Set<string>>(new Set())
-
   const addFiles = (files: File[]) => {
     if (disabled) return
     const accepted: File[] = []
@@ -81,8 +82,33 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
       toast.error(`已跳过 ${rejected} 个不符合格式或超出大小限制的文件`)
     }
     if (accepted.length === 0) return
+    // 只入队，不自动上传
     engineRef.current?.addFiles(accepted)
+    setStarted(false)
+  }
+
+  const startUpload = () => {
+    if (disabled || items.length === 0) return
+    setStarted(true)
     engineRef.current?.start()
+  }
+
+  const retryFailed = () => {
+    const failedItems = items.filter((i) => i.status === 'error')
+    if (failedItems.length === 0) return
+    setStarted(true)
+    failedItems.forEach((i) => void engineRef.current?.retry(i.id))
+  }
+
+  const clearFinished = () => {
+    items
+      .filter((i) => i.status === 'done' || i.status === 'instant')
+      .forEach((i) => engineRef.current?.remove(i.id))
+  }
+
+  const clearQueue = () => {
+    items.forEach((i) => engineRef.current?.remove(i.id))
+    setStarted(false)
   }
 
   const walkEntry = async (entry: FileSystemEntry, out: File[]) => {
@@ -126,6 +152,10 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
 
   const progress = stats.totalBytes > 0 ? Math.round((stats.uploadedBytes / stats.totalBytes) * 1000) / 10 : 0
   const failed = items.filter((i) => i.status === 'error').length
+  const waiting = items.filter((i) => i.status === 'waiting').length
+  const finished = started && !stats.active && items.length > 0
+  // 未选文件时不显示任何上传按钮；选了文件但还没开始 -> 显示「开始上传」
+  const showStart = items.length > 0 && !started
 
   return (
     <div className={styles.panel}>
@@ -142,7 +172,7 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
         <div className={styles.dropIcon}>
           <UploadCloud size={22} strokeWidth={1.6} />
         </div>
-        <div className={styles.dropTitle}>拖拽文件或文件夹到此处上传</div>
+        <div className={styles.dropTitle}>拖拽文件或文件夹到此处，或点此选择</div>
         <div className={styles.dropHint}>
           支持批量多选与多级文件夹 · 分块 4MB · 分片 AES-GCM 加密 · 断点续传
           {allowedExtensions.length > 0 ? ` · 仅允许 ${allowedExtensions.map((e) => '.' + e).join('、')}` : ''}
@@ -151,7 +181,7 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
           <Button size="sm" variant="secondary" icon={<FolderUp size={14} />} onClick={() => dirInputRef.current?.click()} disabled={disabled}>
             选择文件夹
           </Button>
-          <Button size="sm" variant="primary" icon={<UploadCloud size={14} />} onClick={() => inputRef.current?.click()} disabled={disabled}>
+          <Button size="sm" variant="secondary" icon={<UploadCloud size={14} />} onClick={() => inputRef.current?.click()} disabled={disabled}>
             选择文件
           </Button>
         </div>
@@ -180,7 +210,59 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
         />
       </div>
 
-      {(items.length > 0 || stats.totalFiles > 0) && (
+      {/* 已选文件、但还没开始上传：只展示队列 + 「开始上传」 */}
+      {showStart && (
+        <>
+          <div className={styles.queueBar}>
+            <div className={styles.queueInfo}>
+              <span className={styles.queueTitle}>
+                已选择 {stats.totalFiles} 个文件 · {formatBytes(stats.totalBytes)}
+              </span>
+              <span className={styles.queueHint}>确认无误后点击「开始上传」；上传前可随时移除</span>
+            </div>
+            <div className={styles.queueActions}>
+              <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={clearQueue}>
+                清空
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Play size={14} />}
+                disabled={disabled || waiting === 0}
+                onClick={startUpload}
+              >
+                开始上传
+              </Button>
+            </div>
+          </div>
+
+          <div className={styles.list}>
+            {items.map((item) => (
+              <div className={styles.item} key={item.id}>
+                <div>
+                  <div className={styles.fileName}>{item.name}</div>
+                  <div className={styles.fileMeta}>
+                    <span>{formatBytes(item.size)}</span>
+                    <span>待上传</span>
+                  </div>
+                </div>
+                <div className={styles.track}>
+                  <div className={styles.bar} style={{ width: '0%' }} />
+                </div>
+                <div className={styles.status}>等待中</div>
+                <div>
+                  <button className={styles.remove} onClick={() => engineRef.current?.remove(item.id)} aria-label="移除">
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* 已开始上传：进度、逐项状态与最终结果 */}
+      {started && (
         <>
           <div className={styles.summary}>
             <div className={styles.summaryMain}>
@@ -203,25 +285,26 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
                   暂停
                 </Button>
               ) : (
-                <Button size="sm" variant="ghost" icon={<Play size={14} />} onClick={() => engineRef.current?.resume()}>
-                  继续
-                </Button>
+                <>
+                  {failed > 0 && (
+                    <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={retryFailed}>
+                      重试失败项
+                    </Button>
+                  )}
+                  {!finished && waiting > 0 && (
+                    <Button size="sm" variant="ghost" icon={<Play size={14} />} onClick={() => engineRef.current?.resume()}>
+                      继续
+                    </Button>
+                  )}
+                </>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Trash2 size={14} />}
-                onClick={() => {
-                  items.filter((i) => i.status === 'done' || i.status === 'instant').forEach((i) => engineRef.current?.remove(i.id))
-                }}
-              >
+              <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={clearFinished}>
                 清空已完成
               </Button>
             </div>
           </div>
 
           <div className={styles.list}>
-            {items.length === 0 && <div className={styles.empty}>队列已清空</div>}
             {items.map((item) => (
               <div className={styles.item} key={item.id}>
                 <div>
@@ -266,6 +349,18 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
               </div>
             ))}
           </div>
+
+          {finished && (
+            <div className={cx(styles.result, failed > 0 ? styles.resultWarn : styles.resultOk)}>
+              {failed > 0 ? <CircleAlert size={15} /> : <CheckCircle2 size={15} />}
+              <span>
+                {failed > 0
+                  ? `上传结束：${stats.doneFiles} 个成功，${failed} 个失败。可点「重试失败项」重传，或移除后重新选择文件。`
+                  : `上传完成：${stats.doneFiles} 个文件已通过校验并入库。`}
+              </span>
+            </div>
+          )}
+
           <div className={styles.footnote}>
             上传过程支持断点续传：若网络中断，重新选择同一文件将从已落盘分片继续，不会重复传输。所有文件在服务端完成魔数校验、SHA-256 校验与病毒扫描后才正式入库。
           </div>

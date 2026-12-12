@@ -43,7 +43,7 @@ func (a *App) ensureTaskRoot(task *model.Task) (*model.FileNode, error) {
 		return nil, err
 	}
 	root = model.FileNode{
-		ID: uuid.NewString(), TaskID: task.ID, Name: task.Title, IsDir: true, Kind: "task_root",
+		ID: uuid.NewString(), TaskID: &task.ID, Name: task.Title, IsDir: true, Kind: "task_root",
 		LogicalPath: task.Title,
 	}
 	if err := a.DB.Create(&root).Error; err != nil {
@@ -72,7 +72,7 @@ func (a *App) ensureClassFolder(task *model.Task, u *model.User) (*model.FileNod
 		return nil, err
 	}
 	folder = model.FileNode{
-		ID: uuid.NewString(), TaskID: task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
+		ID: uuid.NewString(), TaskID: &task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
 		Grade: u.Grade, ClassName: u.ClassName, Name: name, IsDir: true, Kind: "class_folder",
 		LogicalPath: task.Title + "/" + name,
 	}

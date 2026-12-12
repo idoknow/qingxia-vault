@@ -50,6 +50,7 @@ type taskReq struct {
 	Grades            []string `json:"grades"`
 	Classes           []string `json:"classes"`
 	UserIDs           []string `json:"user_ids"`
+	IdentityGroupIDs  []string `json:"identity_group_ids"`
 }
 
 func parseTimeFlexible(s string) (time.Time, error) {
@@ -83,10 +84,37 @@ func normalizeExtensions(in []string) ([]string, error) {
 	return out, nil
 }
 
-// resolveParticipants 解析任务参与范围对应的团支书账号。
+// loadIdentityGroups 读取并去重任务发布时选择的身份组。
+func (a *App) loadIdentityGroups(ids []string) ([]model.IdentityGroup, error) {
+	out := make([]model.IdentityGroup, 0, len(ids))
+	seen := map[string]bool{}
+	for _, raw := range ids {
+		id, ok := parseUUID(strings.TrimSpace(raw))
+		if !ok {
+			return nil, fmt.Errorf("身份组参数不合法")
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		var g model.IdentityGroup
+		if err := a.DB.First(&g, "id = ?", id).Error; err != nil {
+			return nil, fmt.Errorf("所选身份组不存在或已删除")
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// resolveParticipants 解析任务参与范围对应的上传账号。
+// 支持按年级、按班级、指定账号与身份组四类条件，四者取并集。
 func (a *App) resolveParticipants(req taskReq) ([]model.User, error) {
-	if len(req.Grades) == 0 && len(req.Classes) == 0 && len(req.UserIDs) == 0 {
-		return nil, fmt.Errorf("请选择参与年级、班级或指定账号")
+	if len(req.Grades) == 0 && len(req.Classes) == 0 && len(req.UserIDs) == 0 && len(req.IdentityGroupIDs) == 0 {
+		return nil, fmt.Errorf("请选择参与年级、班级、身份组或指定账号")
+	}
+	groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
+	if err != nil {
+		return nil, err
 	}
 	q := a.DB.Model(&model.User{}).Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive)
 	scope := a.DB.Where("1 = 0")
@@ -99,13 +127,24 @@ func (a *App) resolveParticipants(req taskReq) ([]model.User, error) {
 	if len(req.UserIDs) > 0 {
 		scope = scope.Or("id IN ?", req.UserIDs)
 	}
+	for _, g := range groups {
+		switch g.ScopeType {
+		case model.IdentityScopeGrade:
+			scope = scope.Or("(identity_type_id = ? AND grade = ?)", g.IdentityTypeID, g.Grade)
+		case model.IdentityScopeClass:
+			scope = scope.Or("(identity_type_id = ? AND grade = ? AND class_name = ?)",
+				g.IdentityTypeID, g.Grade, g.ClassName)
+		default:
+			scope = scope.Or("identity_type_id = ?", g.IdentityTypeID)
+		}
+	}
 	q = q.Where(scope)
 	var users []model.User
 	if err := q.Find(&users).Error; err != nil {
 		return nil, err
 	}
 	if len(users) == 0 {
-		return nil, fmt.Errorf("所选范围内没有可用的团支书账号")
+		return nil, fmt.Errorf("所选范围内没有可用的上传账号（身份组可能没有匹配人员）")
 	}
 	return users, nil
 }
@@ -142,6 +181,11 @@ func (a *App) createTask(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
+	groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 	rootDir := fmt.Sprintf("task_%s_%s", time.Now().Format("20060102"), strings.Split(uuid.NewString(), "-")[0])
 	if err := a.Store.MkdirAll(rootDir + "/_committee_custom"); err != nil {
 		response.ServerError(c, "任务目录创建失败")
@@ -157,6 +201,21 @@ func (a *App) createTask(c *gin.Context) {
 	if len(req.UserIDs) > 0 {
 		scope["user_ids"] = req.UserIDs
 	}
+	if len(req.IdentityGroupIDs) > 0 {
+		groupIDs := make([]string, 0, len(req.IdentityGroupIDs))
+		labels := make([]string, 0, len(req.IdentityGroupIDs))
+		seen := map[string]bool{}
+		for _, g := range groups {
+			if seen[g.ID] {
+				continue
+			}
+			seen[g.ID] = true
+			groupIDs = append(groupIDs, g.ID)
+			labels = append(labels, g.Name)
+		}
+		scope["identity_group_ids"] = groupIDs
+		scope["identity_group_labels"] = labels
+	}
 	task := model.Task{
 		ID: uuid.NewString(), Title: req.Title, StartTime: start, EndTime: end,
 		AllowedExtensions: model.StringSlice(exts), TargetScope: scope, RootDir: rootDir,
@@ -167,7 +226,7 @@ func (a *App) createTask(c *gin.Context) {
 			return err
 		}
 		root := model.FileNode{
-			ID: uuid.NewString(), TaskID: task.ID, Name: task.Title, IsDir: true, Kind: "task_root",
+			ID: uuid.NewString(), TaskID: &task.ID, Name: task.Title, IsDir: true, Kind: "task_root",
 			LogicalPath: task.Title,
 		}
 		if err := tx.Create(&root).Error; err != nil {
@@ -177,7 +236,7 @@ func (a *App) createTask(c *gin.Context) {
 			u := users[i]
 			name := classDirName(u.Grade, u.ClassName, u.StudentNo)
 			folder := model.FileNode{
-				ID: uuid.NewString(), TaskID: task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
+				ID: uuid.NewString(), TaskID: &task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
 				Grade: u.Grade, ClassName: u.ClassName, Name: name, IsDir: true, Kind: "class_folder",
 				LogicalPath: task.Title + "/" + name,
 			}
@@ -329,8 +388,13 @@ func (a *App) updateTask(c *gin.Context) {
 		}
 		updates["allowed_extensions"] = model.StringSlice(exts)
 	}
-	if len(req.Grades) > 0 || len(req.Classes) > 0 || len(req.UserIDs) > 0 {
+	if len(req.Grades) > 0 || len(req.Classes) > 0 || len(req.UserIDs) > 0 || len(req.IdentityGroupIDs) > 0 {
 		users, err := a.resolveParticipants(req)
+		if err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+		groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
 		if err != nil {
 			response.BadRequest(c, err.Error())
 			return
@@ -344,6 +408,21 @@ func (a *App) updateTask(c *gin.Context) {
 		}
 		if len(req.UserIDs) > 0 {
 			scope["user_ids"] = req.UserIDs
+		}
+		if len(req.IdentityGroupIDs) > 0 {
+			groupIDs := make([]string, 0, len(groups))
+			labels := make([]string, 0, len(groups))
+			seen := map[string]bool{}
+			for _, g := range groups {
+				if seen[g.ID] {
+					continue
+				}
+				seen[g.ID] = true
+				groupIDs = append(groupIDs, g.ID)
+				labels = append(labels, g.Name)
+			}
+			scope["identity_group_ids"] = groupIDs
+			scope["identity_group_labels"] = labels
 		}
 		updates["target_scope"] = scope
 		// 追加新参与班级，已存在的保持不动。
@@ -384,7 +463,7 @@ func (a *App) addParticipant(task *model.Task, u *model.User) (*model.TaskSubmis
 			return err
 		}
 		folder := model.FileNode{
-			ID: uuid.NewString(), TaskID: task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
+			ID: uuid.NewString(), TaskID: &task.ID, ParentID: &root.ID, OwnerUserID: &u.ID,
 			Grade: u.Grade, ClassName: u.ClassName, Name: name, IsDir: true, Kind: "class_folder",
 			LogicalPath: task.Title + "/" + name,
 		}

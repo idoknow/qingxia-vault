@@ -1,0 +1,181 @@
+@import '../../styles/tokens.css';
+
+.tabRow {
+  margin-bottom: 14px;
+}
+.tabRow :global(span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.typeName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+/* ===== 身份组创建器 ===== */
+.builder {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-subtle);
+  padding: 16px 18px 14px;
+  margin-bottom: 18px;
+}
+.builderHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.builderTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.scopeSwitch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.scopeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-page);
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
+}
+.scopeBtn:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+.scopeBtnActive {
+  background: var(--color-bg-inverse);
+  border-color: var(--color-bg-inverse);
+  color: var(--color-text-inverse);
+}
+.builderGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+.builderFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+/* ===== 身份组三栏 ===== */
+.groupColumns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.groupColumn {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-page);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.groupColumnHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border-default);
+  background: var(--color-bg-subtle);
+}
+.groupCount {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.groupList {
+  display: flex;
+  flex-direction: column;
+}
+.groupEmpty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.groupItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--color-border-default);
+}
+.groupItem:last-child {
+  border-bottom: none;
+}
+.groupItemMain {
+  flex: 1;
+  min-width: 0;
+}
+.groupItemName {
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupItemMeta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+/* ===== 手机 ===== */
+@media (max-width: 900px) {
+  .groupColumns {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .builder {
+    padding: 13px 13px 12px;
+  }
+  .builderGrid {
+    grid-template-columns: 1fr;
+  }
+  .builderFoot :global(button) {
+    width: 100%;
+  }
+}

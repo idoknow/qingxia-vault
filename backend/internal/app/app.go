@@ -120,6 +120,17 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/users/import/commit", a.importCommit)
 	admin.GET("/users/classes", a.listClasses)
 
+	// ---- 身份管理与身份组 ----
+	admin.GET("/identity-types", a.listIdentityTypes)
+	admin.POST("/identity-types", a.createIdentityType)
+	admin.PATCH("/identity-types/:id", a.updateIdentityType)
+	admin.DELETE("/identity-types/:id", a.deleteIdentityType)
+	admin.GET("/identity-groups", a.listIdentityGroups)
+	admin.POST("/identity-groups", a.createIdentityGroup)
+	admin.PATCH("/identity-groups/:id", a.updateIdentityGroup)
+	admin.DELETE("/identity-groups/:id", a.deleteIdentityGroup)
+	admin.GET("/identity-groups/options", a.identityGroupOptions)
+
 	// ---- 收集任务 ----
 	admin.GET("/tasks", a.listTasks)
 	admin.POST("/tasks", a.createTask)
@@ -138,6 +149,8 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.GET("/files/trash", a.listTrash)
 	admin.POST("/files/folders", a.createFolder)
 	admin.GET("/files/folders", a.listFolders)
+	admin.GET("/files/root-folders", a.listRootFolders)
+	admin.GET("/files/root-folders/:id/children", a.listRootFolderChildren)
 	admin.GET("/files/:id", a.fileDetail)
 	admin.PATCH("/files/:id", a.updateFile)
 	admin.POST("/files/:id/copy", a.copyFile)

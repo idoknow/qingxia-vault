@@ -95,7 +95,7 @@ func (a *App) createDownloadToken(c *gin.Context) {
 				response.BadRequest(c, "单个下载不支持文件夹，请使用打包下载")
 				return
 			}
-			children := a.collectFiles(node.ID, node.TaskID)
+			children := a.collectFiles(node.ID, nodeTaskID(&node))
 			files = append(files, children...)
 			names = append(names, node.Name)
 			continue

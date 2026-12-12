@@ -141,6 +141,9 @@ export class UploadEngine {
       }
     } finally {
       this.running = false
+      // 关键：复位 running 后必须重新广播，否则 UI 拿到的 stats.active 一直为 true，
+      // 上传完成的结果提示永远无法显示。
+      this.emit()
     }
     if (!this.paused && this.items.some((i) => i.status === 'waiting')) {
       void this.run()
@@ -202,11 +205,15 @@ export class UploadEngine {
         const iv = crypto.getRandomValues(new Uint8Array(12))
         let body: BodyInit = plain
         const headers: Record<string, string> = { 'X-Chunk-SHA256': digest, 'Content-Type': 'application/octet-stream' }
-        if (key) {
-          const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain)
-          body = encrypted
-          headers['X-Encrypted'] = '1'
-          headers['X-Chunk-IV'] = toHex(iv)
+        if (key && globalThis.crypto?.subtle) {
+          try {
+            const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain)
+            body = encrypted
+            headers['X-Encrypted'] = '1'
+            headers['X-Chunk-IV'] = toHex(iv)
+          } catch {
+            // 非安全上下文或浏览器不支持时回退为明文分片，服务端仍会加密落盘
+          }
         }
         await api(`/api/upload/${init.upload_id}/chunk/${index}`, {
           method: 'PUT',
@@ -337,8 +344,15 @@ export class UploadEngine {
 
 async function importPayloadKey(hex: string): Promise<CryptoKey | null> {
   if (!hex || hex.length !== 64) return null
-  const raw = new Uint8Array(hex.match(/.{2}/g)!.map((h) => parseInt(h, 16)))
-  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt'])
+  // Web Crypto 的 subtle 仅在安全上下文（HTTPS / localhost）可用，
+  // 通过局域网 IP 访问时缺失，此时回退到明文分片上传。
+  if (!globalThis.crypto?.subtle) return null
+  try {
+    const raw = new Uint8Array(hex.match(/.{2}/g)!.map((h) => parseInt(h, 16)))
+    return await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt'])
+  } catch {
+    return null
+  }
 }
 
 function toHex(bytes: Uint8Array): string {
