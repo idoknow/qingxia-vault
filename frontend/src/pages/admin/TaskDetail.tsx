@@ -403,7 +403,7 @@ export function TaskDetailPage() {
       />
 
       <div style={{ marginTop: 18, fontSize: 11.5, color: 'var(--color-text-muted)' }}>
-        班主任视图提示：{ROLE_LABEL.committee} 可直接上传补充材料；统计口径以文件实际入库数量为准。
+        团委视图提示：{ROLE_LABEL.committee} 可直接上传补充材料；统计口径以文件实际入库数量为准。
       </div>
       <div style={{ display: 'none' }}>{classesQuery.data?.items.length}</div>
     </>
