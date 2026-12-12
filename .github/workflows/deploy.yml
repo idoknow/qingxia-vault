@@ -1,0 +1,78 @@
+name: Deploy
+
+# 由 CI 成功后在 main 分支触发；镜像在 Actions 中构建，再通过 SSH 送到服务器加载
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        run: |
+          docker buildx build --load \
+            --build-arg GOPROXY=https://proxy.golang.org,direct \
+            -t qingxia/api:latest -t qingxia/api:${{ github.sha }} \
+            backend
+
+      - name: Build Web image
+        run: |
+          docker buildx build --load \
+            -t qingxia/web:latest -t qingxia/web:${{ github.sha }} \
+            frontend
+
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$DEPLOY_HOST" 'echo ssh_ok && docker --version'
+
+      - name: Ship images to server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          docker save qingxia/api:latest qingxia/web:latest \
+            | gzip -1 \
+            | ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$DEPLOY_HOST" 'gunzip | docker load'
+
+      - name: Restart stack
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$DEPLOY_HOST" \
+            'cd /opt/qingxia && docker compose -f stack.yml --env-file .env up -d --remove-orphans && docker image prune -f'
+
+      # 注意：/api/health 受反自动化中间件保护，非浏览器 UA 会返回 403，
+      # 因此这里检查首页能否正常返回（含站点标题），用它做冒烟更稳。
+      - name: Smoke test
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -o BatchMode=yes "root@$DEPLOY_HOST" \
+            'curl -fsS -m 10 http://127.0.0.1:8088/ | grep -q "青匣" && echo smoke_ok'
