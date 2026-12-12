@@ -1,7 +1,5 @@
 export type Role = 'super_admin' | 'committee' | 'secretary'
 
-export type IdentityScopeType = 'global' | 'grade' | 'class'
-
 export interface IdentityType {
   id: string
   name: string
@@ -11,28 +9,32 @@ export interface IdentityType {
   member_count?: number
 }
 
-export interface IdentityGroup {
-  id: string
-  name: string
-  identity_type_id: string
-  identity_name: string
-  identity_code?: string
-  scope_type: IdentityScopeType
-  grade: string
-  class_name: string
-  note: string
-  scope_label: string
-  member_count: number
-  created_at?: string
-}
-
-export interface IdentityGroupOptions {
+/** 任务发布/编辑可用的候选数据：身份、年级与班级（均来自在册团支书账号）。 */
+export interface ParticipantOptions {
   identity_types: IdentityType[]
-  global: IdentityGroup[]
-  grade: IdentityGroup[]
-  class: IdentityGroup[]
   grades: string[]
   classes: { grade: string; class_name: string; total: number }[]
+}
+
+/** 参与范围展开后的成员（按年级 / 班级 / 身份 / 成员合并去重后的实际账号）。 */
+export interface ParticipantMember {
+  id: string
+  student_no: string
+  name: string
+  grade: string
+  class_name: string
+}
+
+/** 任务参与范围（写入 tasks.target_scope，保持与历史结构兼容）。 */
+export interface TaskTargetScope {
+  grades?: string[]
+  classes?: string[]
+  identity_type_ids?: string[]
+  identity_type_labels?: string[]
+  user_ids?: string[]
+  /** 历史字段：身份组功能已下线，仅旧任务可能携带。 */
+  identity_group_ids?: string[]
+  identity_group_labels?: string[]
 }
 
 export interface User {
@@ -72,7 +74,7 @@ export interface Task {
   start_time: string
   end_time: string
   allowed_extensions: string[]
-  target_scope: Record<string, unknown>
+  target_scope: TaskTargetScope
   root_dir: string
   status: 'active' | 'closed' | 'archived'
   created_at: string

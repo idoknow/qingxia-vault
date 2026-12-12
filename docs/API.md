@@ -22,22 +22,27 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/users` | 分页筛选：role/grade/class_name/status/keyword |
-| POST | `/api/users` | 单个创建，返回一次性初始密码 |
+| GET | `/api/users` | 分页筛选：role/grade/class_name/status/keyword/identity_type_id/identity_code |
+| POST | `/api/users` | 单个创建，返回一次性初始密码；`identity_type_id` 需与角色匹配 |
 | POST | `/api/users/batch` | `{grade,class_from,class_to,name_prefix}` 生成班级账号框架 |
 | POST | `/api/users/import/preview` | 上传 xlsx/csv 预览，返回缺漏高亮行 |
 | POST | `/api/users/import/commit` | `{rows,allow_incomplete,default_grade}` 正式建号 |
-| PATCH | `/api/users/:id` | 改学号/姓名/年级/班级/状态/身份（超管可设团委，超管身份不可改） |
+| PATCH | `/api/users/:id` | 改学号/姓名/年级/班级/状态/身份（超管可设团委，超管身份不可改；改角色会自动落到对应默认身份） |
 | POST | `/api/users/:id/reset-password` | 重置随机初始密码并置强制改密 |
 | DELETE | `/api/users/:id` | 删除账号（超管不可删） |
 | GET | `/api/users/classes` | 团支书年级-班级聚合，用于任务范围选择 |
+| GET | `/api/identity-types` | 身份清单（含账号数）；可选 `role=secretary\|committee` 按角色收敛候选 |
+| GET | `/api/identity-types/options` | 任务发布候选：身份清单、年级、班级 |
+
+> 身份与角色的匹配规则：团委 / 超管账号必须使用「团委」身份；团支书账号可选「团支书 / 团员 / 入团积极分子」，不可使用团委身份。身份组（identity-groups）功能已下线，相关接口不再提供。
 
 ## 收集任务
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/tasks` | 分页任务列表（含统计聚合） |
-| POST | `/api/tasks` | `{title,start_time,end_time,allowed_extensions,grades/classes/user_ids}` |
+| POST | `/api/tasks` | `{title,start_time,end_time,allowed_extensions,grades,classes,identity_type_ids,user_ids}`，四类范围取并集并去重 |
+| POST | `/api/tasks/participants/preview` | 同上传入四类范围，返回展开后（合并去重）的成员清单与 `total` |
 | GET | `/api/tasks/:id` | 任务详情 |
 | PATCH | `/api/tasks/:id` | 修改任务（范围只增不减，保护已上传文件） |
 | POST | `/api/tasks/:id/close` | 结束任务 |
@@ -46,6 +51,22 @@
 | GET | `/api/tasks/:id/submissions` | 班级提交矩阵 |
 | POST | `/api/tasks/:id/reopen` | `{user_ids}` 退回班级重收 |
 | GET | `/api/tasks/:id/export.xlsx` / `.csv` | 汇总表导出 |
+
+任务 `target_scope` 结构（JSONB，向后兼容）：
+
+```json
+{
+  "grades": ["2026级"],
+  "classes": ["2027级1班"],
+  "identity_type_ids": ["…"],
+  "identity_type_labels": ["团员"],
+  "user_ids": ["…"],
+  "identity_group_ids": ["…"],
+  "identity_group_labels": ["…"]
+}
+```
+
+`identity_group_ids` 为历史字段：旧任务照常读取与回显，编辑时按只读的“历史身份组”条件参与并集（已删除的身份组自动忽略），新任务不再写入。
 
 ## 团支书
 

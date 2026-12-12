@@ -11,114 +11,21 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
-	"github.com/redis/go-redis/v9"
 	yzip "github.com/yeka/zip"
-	"gorm.io/gorm"
 
-	"github.com/idoknow/qingxia-vault/backend/internal/clamav"
-	"github.com/idoknow/qingxia-vault/backend/internal/config"
 	"github.com/idoknow/qingxia-vault/backend/internal/crypto"
-	"github.com/idoknow/qingxia-vault/backend/internal/db"
-	"github.com/idoknow/qingxia-vault/backend/internal/geo"
-	"github.com/idoknow/qingxia-vault/backend/internal/metrics"
 	"github.com/idoknow/qingxia-vault/backend/internal/model"
-	"github.com/idoknow/qingxia-vault/backend/internal/storage"
 )
 
 const testFP = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-type harness struct {
-	t      *testing.T
-	server *httptest.Server
-	gdb    *gorm.DB
-	rdb    *redis.Client
-}
-
 func TestEndToEndFlow(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration test skipped in -short")
-	}
-	dataDir := t.TempDir()
-	pg := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
-		Port(15432).
-		Database("qingxia_test").
-		Username("qingxia").
-		Password("qingxia").
-		DataPath(filepath.Join(dataDir, "pgdata")).
-		RuntimePath(filepath.Join(dataDir, "runtime")).
-		BinariesPath(filepath.Join(dataDir, "bin")).
-		Logger(io.Discard))
-	if err := pg.Start(); err != nil {
-		t.Fatalf("启动内嵌 PostgreSQL 失败: %v", err)
-	}
-	defer func() { _ = pg.Stop() }()
-
-	dsn := "postgres://qingxia:qingxia@127.0.0.1:15432/qingxia_test?sslmode=disable"
-	if err := db.Migrate(dsn); err != nil {
-		t.Fatalf("迁移失败: %v", err)
-	}
-	gdb, err := db.OpenPostgres(&config.Config{DBDSN: dsn})
-	if err != nil {
-		t.Fatalf("连接数据库失败: %v", err)
-	}
-	if err := db.EnsureSettings(gdb); err != nil {
-		t.Fatalf("初始化站点配置失败: %v", err)
-	}
-
-	mr, err := miniredis.Run()
-	if err != nil {
-		t.Fatalf("启动 miniredis 失败: %v", err)
-	}
-	defer mr.Close()
-	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-
-	storageRoot := t.TempDir()
-	km, err := crypto.NewKeyManager("", "", true)
-	if err != nil {
-		t.Fatalf("KEK 初始化失败: %v", err)
-	}
-	store, err := storage.New(storageRoot, km)
-	if err != nil {
-		t.Fatalf("存储初始化失败: %v", err)
-	}
-	geoFilter, _ := geo.Open("", false)
-
-	cfg := &config.Config{
-		Env:                "test",
-		DBDSN:              dsn,
-		StorageRoot:        storageRoot,
-		SessionTTL:         24 * time.Hour,
-		LoginMaxFail:       5,
-		BanDuration:        30 * time.Minute,
-		CaptchaTolerancePx: 3,
-		AntiBot:            true,
-		TrashRetentionDays: 14,
-		AuditRetentionDays: 7,
-		MaxUploadBytes:     64 << 20,
-		DefaultChunkSize:   1 << 20,
-		BootstrapAdminNo:   "admin",
-		BootstrapAdminPass: "InitPass!2026",
-		BootstrapAdminName: "系统管理员",
-	}
-	app := New(cfg, gdb, rdb, km, store, geoFilter, metrics.New(storageRoot),
-		&clamav.Scanner{Enabled: false})
-	server := httptest.NewServer(app.Engine)
-	defer server.Close()
-
-	if _, err := db.BootstrapAdmin(gdb, cfg); err != nil {
-		t.Fatalf("引导超管失败: %v", err)
-	}
-	gdb.Model(&model.User{}).Where("student_no = ?", "admin").Update("must_change_password", false)
-
-	h := &harness{t: t, server: server, gdb: gdb, rdb: rdb}
+	h := newHarness(t)
+	gdb := h.gdb
+	server := h.server
 
 	adminToken := h.login("admin", "InitPass!2026")
 
@@ -429,9 +336,6 @@ func TestEndToEndFlow(t *testing.T) {
 	if match.Summary.Submitted != 1 || match.Summary.Missing != 1 {
 		t.Fatalf("名单匹配结果异常：%+v", match.Summary)
 	}
-
-	// 清理临时存储，避免测试残留
-	_ = os.RemoveAll(storageRoot)
 }
 
 func (h *harness) decorate(req *http.Request, token string) {

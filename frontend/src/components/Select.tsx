@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import { cx } from '@/lib/cx'
 import styles from './Select.module.css'
@@ -8,6 +9,17 @@ export interface SelectOption {
   label: string
   hint?: string
   disabled?: boolean
+}
+
+/** 窄屏以下走底部弹层样式（见 Select.module.css 的媒体查询）。 */
+const SHEET_BREAKPOINT = 640
+
+interface PanelBox {
+  left: number
+  width: number
+  top?: number
+  bottom?: number
+  maxHeight: number
 }
 
 export function Select({
@@ -35,18 +47,67 @@ export function Select({
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  // 面板渲染到 body 并用 fixed 定位，避免被弹窗 / 滚动容器的 overflow 裁切。
+  const [box, setBox] = useState<PanelBox | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const current = options.find((o) => o.value === value)
 
+  // 依据触发器位置计算面板坐标：下方放不下就向上翻，始终限制在视口内。
+  const measure = () => {
+    const el = rootRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (window.innerWidth <= SHEET_BREAKPOINT) {
+      setBox(null)
+      return
+    }
+    const viewportH = window.innerHeight
+    // 面板内容高度上限 280（.list 的 max-height）+ 8 内边距
+    const wanted = Math.min(options.length * 36 + 8, 288)
+    const spaceBelow = viewportH - rect.bottom - 12
+    const spaceAbove = rect.top - 12
+    const placeUp = spaceBelow < wanted && spaceAbove > spaceBelow
+    const maxHeight = Math.max(120, Math.min(288, placeUp ? spaceAbove : spaceBelow))
+    const width = Math.min(Math.max(rect.width, 180), Math.min(320, window.innerWidth - 16))
+    let left = rect.left
+    if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8)
+    setBox(
+      placeUp
+        ? { left, width, bottom: viewportH - rect.top + 6, maxHeight }
+        : { left, width, top: rect.bottom + 6, maxHeight },
+    )
+  }
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setBox(null)
+      return
+    }
+    measure()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, options.length])
+
   useEffect(() => {
     if (!open) return
     const onDocDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (rootRef.current?.contains(target)) return
+      // 面板已 portal 到 body，需要单独判断是否点在面板内。
+      if ((target as HTMLElement)?.closest?.('[data-select-panel]')) return
+      setOpen(false)
     }
+    const onReposition = () => measure()
     document.addEventListener('pointerdown', onDocDown)
-    return () => document.removeEventListener('pointerdown', onDocDown)
-  }, [open])
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      document.removeEventListener('pointerdown', onDocDown)
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, options.length])
 
   useEffect(() => {
     if (!open) return
@@ -90,33 +151,36 @@ export function Select({
     }
   }
 
-  return (
-    <div ref={rootRef} className={cx(styles.root, className)} style={style}>
-      <button
-        type="button"
-        className={cx(styles.trigger, size === 'sm' && styles.sm, open && styles.triggerOpen)}
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={ariaLabel}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={onKeyDown}
-      >
-        <span className={cx(styles.value, !current && styles.placeholder)}>{current?.label ?? placeholder}</span>
-        <ChevronDown size={14} className={cx(styles.chevron, open && styles.chevronOpen)} />
-      </button>
+  const panelStyle: CSSProperties | undefined = box
+    ? {
+        position: 'fixed',
+        left: box.left,
+        width: box.width,
+        top: box.top,
+        bottom: box.bottom,
+        minWidth: 0,
+        maxWidth: 'none',
+      }
+    : undefined
 
-      {open && (
+  const panel = open
+    ? createPortal(
         <>
           <div className={styles.backdrop} onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className={styles.panel} role="listbox" aria-label={ariaLabel}>
+          <div
+            data-select-panel=""
+            className={styles.panel}
+            style={panelStyle}
+            role="listbox"
+            aria-label={ariaLabel}
+          >
             <div className={styles.sheetHead}>
               <span>{mobileTitle ?? ariaLabel ?? placeholder}</span>
               <button type="button" className={styles.sheetClose} onClick={() => setOpen(false)}>
                 关闭
               </button>
             </div>
-            <div className={styles.list} ref={listRef}>
+            <div className={styles.list} ref={listRef} style={box ? { maxHeight: box.maxHeight } : undefined}>
               {options.map((opt, i) => (
                 <button
                   key={opt.value || `__empty_${i}`}
@@ -143,8 +207,27 @@ export function Select({
               {options.length === 0 && <div className={styles.emptyItem}>暂无可选项</div>}
             </div>
           </div>
-        </>
-      )}
+        </>,
+        document.body,
+      )
+    : null
+
+  return (
+    <div ref={rootRef} className={cx(styles.root, className)} style={style}>
+      <button
+        type="button"
+        className={cx(styles.trigger, size === 'sm' && styles.sm, open && styles.triggerOpen)}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={onKeyDown}
+      >
+        <span className={cx(styles.value, !current && styles.placeholder)}>{current?.label ?? placeholder}</span>
+        <ChevronDown size={14} className={cx(styles.chevron, open && styles.chevronOpen)} />
+      </button>
+      {panel}
     </div>
   )
 }

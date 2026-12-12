@@ -120,20 +120,14 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/users/import/commit", a.importCommit)
 	admin.GET("/users/classes", a.listClasses)
 
-	// ---- 身份管理与身份组 ----
+	// ---- 身份类型（基础数据，供账号身份与任务范围筛选使用；身份组功能已下线）----
 	admin.GET("/identity-types", a.listIdentityTypes)
-	admin.POST("/identity-types", a.createIdentityType)
-	admin.PATCH("/identity-types/:id", a.updateIdentityType)
-	admin.DELETE("/identity-types/:id", a.deleteIdentityType)
-	admin.GET("/identity-groups", a.listIdentityGroups)
-	admin.POST("/identity-groups", a.createIdentityGroup)
-	admin.PATCH("/identity-groups/:id", a.updateIdentityGroup)
-	admin.DELETE("/identity-groups/:id", a.deleteIdentityGroup)
-	admin.GET("/identity-groups/options", a.identityGroupOptions)
+	admin.GET("/identity-types/options", a.identityTypeOptions)
 
 	// ---- 收集任务 ----
 	admin.GET("/tasks", a.listTasks)
 	admin.POST("/tasks", a.createTask)
+	admin.POST("/tasks/participants/preview", a.previewParticipants)
 	admin.GET("/tasks/:id", a.getTask)
 	admin.PATCH("/tasks/:id", a.updateTask)
 	admin.DELETE("/tasks/:id", a.deleteTask)

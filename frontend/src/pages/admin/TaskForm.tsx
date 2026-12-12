@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Building2, GraduationCap, School, Search, Users, X } from 'lucide-react'
+import { BadgeCheck, Building2, GraduationCap, Search, UserCheck, Users, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { fromLocalInput, toLocalInput } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -8,15 +8,15 @@ import { Modal } from '@/components/Modal'
 import { Button } from '@/components/Button'
 import { Checkbox, TextField } from '@/components/Field'
 import { DatePicker } from '@/components/DatePicker'
-import { Segmented } from '@/components/Segmented'
 import { cx } from '@/lib/cx'
-import type { ClassRow, IdentityGroupOptions, IdentityScopeType, Task } from '@/lib/types'
+import type { ClassRow, ParticipantMember, ParticipantOptions, Task, TaskTargetScope } from '@/lib/types'
 import ui from '@/components/ui.module.css'
 import styles from './TaskForm.module.css'
 
 const SAFE_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'zip', 'rar', '7z']
 
-type ScopeMode = 'grades' | 'classes' | 'accounts' | 'identities'
+/** 参与成员的四个可选来源：可任意组合，最终取并集去重。 */
+type Source = 'grades' | 'classes' | 'identities' | 'members'
 
 interface Props {
   open: boolean
@@ -25,11 +25,12 @@ interface Props {
   onSaved?: (task: Task) => void
 }
 
-const GROUP_SOURCE_LABEL: Record<IdentityScopeType, string> = {
-  global: '全校下身份组',
-  grade: '年级下身份组',
-  class: '班级下身份组',
-}
+const SOURCE_META: { value: Source; label: string; icon: typeof Users; hint: string }[] = [
+  { value: 'grades', label: '按年级', icon: GraduationCap, hint: '整年级纳入，适用于全年级统一收集' },
+  { value: 'classes', label: '按班级', icon: Building2, hint: '可跨年级勾选多个班级' },
+  { value: 'identities', label: '按身份', icon: BadgeCheck, hint: '如 团员 / 入团积极分子，按身份圈定人员' },
+  { value: 'members', label: '按成员', icon: UserCheck, hint: '精确指定到具体团支书账号' },
+]
 
 export function TaskForm({ open, task, onClose, onSaved }: Props) {
   const editing = Boolean(task)
@@ -37,59 +38,96 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [exts, setExts] = useState<string[]>([])
-  const [mode, setMode] = useState<ScopeMode>('classes')
+
+  // 四类来源各自的已选集合，互不覆盖，保存时一并提交后由后端取并集。
   const [grades, setGrades] = useState<string[]>([])
   const [classes, setClasses] = useState<string[]>([])
+  const [identityIds, setIdentityIds] = useState<string[]>([])
   const [userIds, setUserIds] = useState<string[]>([])
-  const [groupIds, setGroupIds] = useState<string[]>([])
-  const [groupSource, setGroupSource] = useState<IdentityScopeType>('global')
-  const [groupGrade, setGroupGrade] = useState('')
-  const [groupClass, setGroupClass] = useState('')
+  // 历史任务可能带有已下线的「身份组」范围，只做只读回显与移除，不再作为发布入口。
+  const [legacyGroupIds, setLegacyGroupIds] = useState<string[]>([])
+  const [legacyGroupLabels, setLegacyGroupLabels] = useState<string[]>([])
+
+  const [source, setSource] = useState<Source>('classes')
   const [keyword, setKeyword] = useState('')
   const [error, setError] = useState('')
 
-  const classesQuery = useQuery({ queryKey: ['classes'], queryFn: () => api<{ items: ClassRow[] }>('/api/users/classes') })
-  const accountsQuery = useQuery({
-    queryKey: ['secretaries', keyword],
-    queryFn: () => api<{ items: { id: string; student_no: string; name: string; grade: string; class_name: string }[] }>(
-      `/api/users?role=secretary&page_size=200&keyword=${encodeURIComponent(keyword)}`,
-    ),
-    enabled: open && mode === 'accounts',
-  })
-  const identityQuery = useQuery({
+  const optionsQuery = useQuery({
     queryKey: ['identity-options'],
-    queryFn: () => api<IdentityGroupOptions>('/api/identity-groups/options'),
+    queryFn: () => api<ParticipantOptions>('/api/identity-types/options'),
     enabled: open,
   })
-  const identityOptions = identityQuery.data
+  const options = optionsQuery.data
 
-  // 三类来源的身份组
-  const groupsOfSource = useMemo(() => identityOptions?.[groupSource] ?? [], [identityOptions, groupSource])
+  const accountsQuery = useQuery({
+    queryKey: ['secretaries', keyword],
+    queryFn: () =>
+      api<{ items: { id: string; student_no: string; name: string; grade: string; class_name: string }[] }>(
+        `/api/users?role=secretary&page_size=200&keyword=${encodeURIComponent(keyword)}`,
+      ),
+    enabled: open && source === 'members',
+  })
 
-  const filteredGroups = useMemo(() => {
-    if (groupSource === 'global') return groupsOfSource
-    if (groupSource === 'grade') {
-      return groupsOfSource.filter((g) => !groupGrade || g.grade === groupGrade)
+  const classRows: ClassRow[] = options?.classes ?? []
+  const allGrades = useMemo(() => options?.grades ?? [], [options])
+  const identityTypes = options?.identity_types ?? []
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, ClassRow[]>()
+    classRows.forEach((c) => {
+      const list = map.get(c.grade) ?? []
+      list.push(c)
+      map.set(c.grade, list)
+    })
+    return Array.from(map.entries())
+  }, [classRows])
+
+  // ---------- 参与范围展开（真实计算成员，而不是只显示标签）----------
+  // 选择变化后稍作防抖，交给后端按「年级 ∪ 班级 ∪ 身份 ∪ 成员 ∪ 历史身份组」合并去重。
+  const scopeBody = useMemo(
+    () => ({
+      grades,
+      classes,
+      identity_type_ids: identityIds,
+      user_ids: userIds,
+      identity_group_ids: legacyGroupIds,
+    }),
+    [grades, classes, identityIds, userIds, legacyGroupIds],
+  )
+  const [previewBody, setPreviewBody] = useState<typeof scopeBody | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const empty =
+      scopeBody.grades.length === 0 &&
+      scopeBody.classes.length === 0 &&
+      scopeBody.identity_type_ids.length === 0 &&
+      scopeBody.user_ids.length === 0 &&
+      scopeBody.identity_group_ids.length === 0
+    if (empty) {
+      setPreviewBody(null)
+      return
     }
-    return groupsOfSource.filter(
-      (g) => (!groupGrade || g.grade === groupGrade) && (!groupClass || g.class_name === groupClass),
-    )
-  }, [groupsOfSource, groupSource, groupGrade, groupClass])
+    const timer = window.setTimeout(() => setPreviewBody(scopeBody), 220)
+    return () => window.clearTimeout(timer)
+  }, [open, scopeBody])
 
-  // 已选身份组（跨来源汇总，用于展示与移除）
-  const allGroups = useMemo(
-    () => [...(identityOptions?.global ?? []), ...(identityOptions?.grade ?? []), ...(identityOptions?.class ?? [])],
-    [identityOptions],
-  )
-  const selectedGroups = useMemo(
-    () => groupIds.map((id) => allGroups.find((g) => g.id === id)).filter((g): g is NonNullable<typeof g> => Boolean(g)),
-    [groupIds, allGroups],
-  )
-  const selectedMemberTotal = useMemo(
-    () => selectedGroups.reduce((sum, g) => sum + (g.member_count ?? 0), 0),
-    [selectedGroups],
-  )
+  const previewQuery = useQuery({
+    queryKey: ['task-participants-preview', previewBody],
+    queryFn: () =>
+      api<{ items: ParticipantMember[]; total: number; notice?: string }>('/api/tasks/participants/preview', {
+        method: 'POST',
+        body: previewBody,
+      }),
+    enabled: open && previewBody !== null,
+  })
+  const previewMembers = previewQuery.data?.items ?? []
+  const previewTotal = previewQuery.data?.total ?? 0
 
+  const identityName = (id: string) => identityTypes.find((t) => t.id === id)?.name ?? '未知身份'
+
+  const selectedCount = grades.length + classes.length + identityIds.length + userIds.length + legacyGroupIds.length
+
+  // ---------- 打开时同步表单 ----------
   useEffect(() => {
     if (!open) return
     setError('')
@@ -98,25 +136,20 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       setStart(toLocalInput(task.start_time))
       setEnd(toLocalInput(task.end_time))
       setExts(task.allowed_extensions ?? [])
-      const scope = (task.target_scope ?? {}) as {
-        grades?: string[]
-        classes?: string[]
-        user_ids?: string[]
-        identity_group_ids?: string[]
-      }
-      if (scope.identity_group_ids?.length) {
-        setMode('identities')
-        setGroupIds(scope.identity_group_ids)
-      } else if (scope.user_ids?.length) {
-        setMode('accounts')
-        setUserIds(scope.user_ids)
-      } else if (scope.classes?.length) {
-        setMode('classes')
-        setClasses(scope.classes)
-      } else if (scope.grades?.length) {
-        setMode('grades')
-        setGrades(scope.grades)
-      }
+      const scope: TaskTargetScope = task.target_scope ?? {}
+      setGrades(scope.grades ?? [])
+      setClasses(scope.classes ?? [])
+      setIdentityIds(scope.identity_type_ids ?? [])
+      setUserIds(scope.user_ids ?? [])
+      setLegacyGroupIds(scope.identity_group_ids ?? [])
+      setLegacyGroupLabels(scope.identity_group_labels ?? [])
+      // 默认停在最常用的来源；旧任务若只有身份组范围则不需要切换。
+      setSource(
+        (scope.user_ids?.length && 'members') ||
+          (scope.identity_type_ids?.length && 'identities') ||
+          (scope.classes?.length && 'classes') ||
+          'grades',
+      )
     } else {
       setTitle('')
       const now = new Date()
@@ -126,45 +159,29 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       setExts(['pdf', 'docx', 'jpg', 'png'])
       setGrades([])
       setClasses([])
+      setIdentityIds([])
       setUserIds([])
-      setGroupIds([])
-      setMode('classes')
+      setLegacyGroupIds([])
+      setLegacyGroupLabels([])
+      setKeyword('')
+      setSource('classes')
     }
   }, [open, task])
 
-  const classRows = classesQuery.data?.items ?? []
-  const allGrades = useMemo(() => Array.from(new Set(classRows.map((c) => c.grade))).sort().reverse(), [classRows])
-  const filteredClasses = useMemo(
-    () => classRows.filter((c) => grades.length === 0 || grades.includes(c.grade)),
-    [classRows, grades],
-  )
-  const grouped = useMemo(() => {
-    const map = new Map<string, ClassRow[]>()
-    filteredClasses.forEach((c) => {
-      const list = map.get(c.grade) ?? []
-      list.push(c)
-      map.set(c.grade, list)
-    })
-    return Array.from(map.entries())
-  }, [filteredClasses])
-
   const save = useMutation({
     mutationFn: async () => {
-      const scopeBody: Record<string, unknown> =
-        mode === 'grades'
-          ? { grades }
-          : mode === 'classes'
-            ? { classes }
-            : mode === 'accounts'
-              ? { user_ids: userIds }
-              : { identity_group_ids: groupIds }
       const payload: Record<string, unknown> = {
         title,
         start_time: fromLocalInput(start),
         end_time: fromLocalInput(end),
         allowed_extensions: exts,
-        ...scopeBody,
+        // 四类条件同时提交，后端按并集展开并按 user_id 去重。
+        grades,
+        classes,
+        identity_type_ids: identityIds,
+        user_ids: userIds,
       }
+      if (legacyGroupIds.length > 0) payload.identity_group_ids = legacyGroupIds
       const res = await api<{ task: Task }>(editing ? `/api/tasks/${task!.id}` : '/api/tasks', {
         method: editing ? 'PATCH' : 'POST',
         body: payload,
@@ -181,6 +198,15 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
 
   const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
 
+  const clearAll = () => {
+    setGrades([])
+    setClasses([])
+    setIdentityIds([])
+    setUserIds([])
+    setLegacyGroupIds([])
+    setLegacyGroupLabels([])
+  }
+
   const submit = () => {
     setError('')
     if (!title.trim()) {
@@ -191,20 +217,12 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       setError('截止时间必须晚于开始时间')
       return
     }
-    if (mode === 'grades' && grades.length === 0) {
-      setError('请选择参与年级')
+    if (selectedCount === 0) {
+      setError('请至少选择一种参与范围：年级、班级、身份或具体成员')
       return
     }
-    if (mode === 'classes' && classes.length === 0) {
-      setError('请选择参与班级')
-      return
-    }
-    if (mode === 'accounts' && userIds.length === 0) {
-      setError('请选择参与账号')
-      return
-    }
-    if (mode === 'identities' && groupIds.length === 0) {
-      setError('请至少选择一个身份组')
+    if (previewQuery.isSuccess && previewTotal === 0) {
+      setError(previewQuery.data?.notice || '所选范围没有匹配到任何团支书账号，请调整选择')
       return
     }
     save.mutate()
@@ -255,220 +273,225 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
         </div>
 
         <div>
-          <div className={ui.label} style={{ marginBottom: 8 }}>参与成员</div>
-          <Segmented<ScopeMode>
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'grades', label: '按年级全选' },
-              { value: 'classes', label: '按班级多选' },
-              { value: 'accounts', label: '指定账号' },
-              { value: 'identities', label: '按身份组' },
-            ]}
-          />
-        </div>
-
-        {(mode === 'grades' || mode === 'classes') && (
-          <div className={styles.scopeBox}>
-            <div className={styles.scopeTitle}>年级</div>
-            <div className={styles.chips}>
-              {allGrades.map((g) => (
-                <button key={g} type="button" className={cx(styles.chip, styles.scopeChip, grades.includes(g) && styles.chipActive)} onClick={() => setGrades(toggle(grades, g))}>
-                  {g}
-                </button>
-              ))}
-              {allGrades.length === 0 && <span className={ui.muted}>暂无团支书账号，请先在账号管理中创建</span>}
-            </div>
-            {mode === 'classes' && (
-              <>
-                <div className={styles.scopeTitle} style={{ marginTop: 14 }}>班级</div>
-                {grouped.map(([grade, list]) => (
-                  <div key={grade} className={styles.gradeGroup}>
-                    <div className={styles.gradeLabel}>{grade}</div>
-                    <div className={styles.chips}>
-                      {list.map((c) => {
-                        const key = `${c.grade}${c.class_name}`
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            className={cx(styles.chip, styles.scopeChip, classes.includes(key) && styles.chipActive)}
-                            onClick={() => setClasses(toggle(classes, key))}
-                          >
-                            {c.class_name}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
-                {grouped.length === 0 && <div className={ui.muted}>暂无班级</div>}
-              </>
-            )}
-          </div>
-        )}
-
-        {mode === 'identities' && (
-          <div className={styles.scopeBox}>
-            <div className={styles.scopeTitle}>身份组来源</div>
-            <div className={styles.sourceSwitch}>
-              {(['global', 'grade', 'class'] as IdentityScopeType[]).map((s) => (
+          <div className={ui.label} style={{ marginBottom: 8 }}>参与成员（四种方式可任意组合，结果自动合并去重）</div>
+          <div className={styles.sourceSwitch}>
+            {SOURCE_META.map((meta) => {
+              const Icon = meta.icon
+              const count =
+                meta.value === 'grades'
+                  ? grades.length
+                  : meta.value === 'classes'
+                    ? classes.length
+                    : meta.value === 'identities'
+                      ? identityIds.length
+                      : userIds.length
+              return (
                 <button
-                  key={s}
+                  key={meta.value}
                   type="button"
-                  className={cx(styles.sourceBtn, groupSource === s && styles.sourceBtnActive)}
-                  onClick={() => {
-                    setGroupSource(s)
-                    if (s === 'global') {
-                      setGroupGrade('')
-                      setGroupClass('')
-                    }
-                    if (s === 'grade') setGroupClass('')
-                  }}
+                  className={cx(styles.sourceBtn, source === meta.value && styles.sourceBtnActive)}
+                  onClick={() => setSource(meta.value)}
                 >
-                  {s === 'global' ? <School size={13} /> : s === 'grade' ? <GraduationCap size={13} /> : <Building2 size={13} />}
-                  {GROUP_SOURCE_LABEL[s]}
+                  <Icon size={13} />
+                  {meta.label}
+                  {count > 0 && <span className={styles.sourceCount}>{count}</span>}
                 </button>
-              ))}
-            </div>
+              )
+            })}
+          </div>
+          <div className={ui.hint} style={{ marginBottom: 10 }}>
+            {SOURCE_META.find((m) => m.value === source)?.hint}
+          </div>
 
-            {groupSource !== 'global' && (
-              <div className={styles.sourceFilter}>
-                <div className={styles.inlineFilter}>
-                  <span className={styles.filterLabel}>年级</span>
-                  <div className={styles.chips}>
-                    <button
-                      type="button"
-                      className={cx(styles.chip, styles.scopeChip, !groupGrade && styles.chipActive)}
-                      onClick={() => {
-                        setGroupGrade('')
-                        setGroupClass('')
-                      }}
-                    >
-                      全部年级
-                    </button>
-                    {(identityOptions?.grades ?? []).map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        className={cx(styles.chip, styles.scopeChip, groupGrade === g && styles.chipActive)}
-                        onClick={() => {
-                          setGroupGrade(g)
-                          setGroupClass('')
-                        }}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {groupSource === 'class' && (
-                  <div className={styles.inlineFilter}>
-                    <span className={styles.filterLabel}>班级</span>
-                    <div className={styles.chips}>
-                      <button
-                        type="button"
-                        className={cx(styles.chip, styles.scopeChip, !groupClass && styles.chipActive)}
-                        onClick={() => setGroupClass('')}
-                      >
-                        全部班级
-                      </button>
-                      {(identityOptions?.classes ?? [])
-                        .filter((c) => !groupGrade || c.grade === groupGrade)
-                        .map((c) => (
-                          <button
-                            key={`${c.grade}${c.class_name}`}
-                            type="button"
-                            className={cx(styles.chip, styles.scopeChip, groupClass === c.class_name && styles.chipActive)}
-                            onClick={() => {
-                              setGroupClass(c.class_name)
-                              if (!groupGrade) setGroupGrade(c.grade)
-                            }}
-                          >
-                            {c.class_name}
-                          </button>
-                        ))}
+          {(source === 'grades' || source === 'classes') && (
+            <div className={styles.scopeBox}>
+              <div className={styles.scopeTitle}>年级</div>
+              <div className={styles.chips}>
+                {allGrades.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    className={cx(styles.chip, styles.scopeChip, grades.includes(g) && styles.chipActive)}
+                    onClick={() => setGrades(toggle(grades, g))}
+                  >
+                    {g}
+                  </button>
+                ))}
+                {allGrades.length === 0 && <span className={ui.muted}>暂无团支书账号，请先在账号管理中创建</span>}
+              </div>
+              {source === 'classes' && (
+                <>
+                  <div className={styles.scopeTitle} style={{ marginTop: 14 }}>班级</div>
+                  {grouped.map(([grade, list]) => (
+                    <div key={grade} className={styles.gradeGroup}>
+                      <div className={styles.gradeLabel}>{grade}</div>
+                      <div className={styles.chips}>
+                        {list.map((c) => {
+                          const key = `${c.grade}${c.class_name}`
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              className={cx(styles.chip, styles.scopeChip, classes.includes(key) && styles.chipActive)}
+                              onClick={() => setClasses(toggle(classes, key))}
+                            >
+                              {c.class_name}
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  ))}
+                  {grouped.length === 0 && <div className={ui.muted}>暂无班级</div>}
+                </>
+              )}
+            </div>
+          )}
+
+          {source === 'identities' && (
+            <div className={styles.scopeBox}>
+              <div className={styles.scopeTitle}>按身份圈定人员</div>
+              <div className={styles.chips}>
+                {identityTypes.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={cx(styles.chip, styles.scopeChip, identityIds.includes(t.id) && styles.chipActive)}
+                    onClick={() => setIdentityIds(toggle(identityIds, t.id))}
+                  >
+                    {t.name}
+                    <span className={styles.chipMeta}>{t.member_count ?? 0}</span>
+                  </button>
+                ))}
+                {identityTypes.length === 0 && <span className={ui.muted}>暂无身份数据</span>}
+              </div>
+              <div className={ui.hint} style={{ marginTop: 10 }}>
+                数字为该身份下在册团支书账号数量；选中后与年级 / 班级 / 成员条件取并集。
+              </div>
+            </div>
+          )}
+
+          {source === 'members' && (
+            <div className={styles.scopeBox}>
+              <div className={ui.inputWrap} style={{ marginBottom: 10 }}>
+                <input className={ui.input} placeholder="搜索姓名或学号" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+                <span className={ui.adornment}><Search size={15} /></span>
+              </div>
+              <div className={styles.accountList}>
+                {(accountsQuery.data?.items ?? []).map((u) => (
+                  <Checkbox
+                    key={u.id}
+                    checked={userIds.includes(u.id)}
+                    onChange={() => setUserIds(toggle(userIds, u.id))}
+                    label={`${u.grade}${u.class_name} · ${u.name || '—'} (${u.student_no})`}
+                  />
+                ))}
+                {accountsQuery.isLoading && <span className={ui.muted}>加载中…</span>}
+                {!accountsQuery.isLoading && (accountsQuery.data?.items ?? []).length === 0 && (
+                  <span className={ui.muted}>没有匹配的团支书账号</span>
                 )}
               </div>
-            )}
-
-            <div className={styles.groupPickList}>
-              {filteredGroups.map((g) => {
-                const active = groupIds.includes(g.id)
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className={cx(styles.groupCard, active && styles.groupCardActive)}
-                    onClick={() => setGroupIds((prev) => (prev.includes(g.id) ? prev.filter((x) => x !== g.id) : [...prev, g.id]))}
-                  >
-                    <span className={styles.groupCardMain}>
-                      <span className={styles.groupCardName}>{g.name}</span>
-                      <span className={styles.groupCardMeta}>
-                        {g.identity_name} · {g.scope_label} · {g.member_count} 个账号
-                      </span>
-                    </span>
-                    <span className={cx(styles.groupCheck, active && styles.groupCheckActive)}>
-                      {active ? '已选' : '选择'}
-                    </span>
-                  </button>
-                )
-              })}
-              {filteredGroups.length === 0 && (
-                <div className={styles.groupEmptyHint}>
-                  该来源下暂无可选身份组，可先在「身份管理 → 身份组」中创建。
-                </div>
-              )}
             </div>
+          )}
+        </div>
 
-            <div className={styles.selectedBar}>
-              <span className={styles.selectedTitle}>
-                <Users size={13} /> 已选身份组 {selectedGroups.length} 个
-                {selectedMemberTotal > 0 ? ` · 预计覆盖 ${selectedMemberTotal} 个账号` : ''}
+        {/* ---------- 已选范围：分组展示 + 单项移除 + 一键清空 ---------- */}
+        <div className={styles.selectedBar}>
+          <span className={styles.selectedTitle}>
+            <Users size={13} /> 已选范围 {selectedCount} 项
+            {previewTotal > 0 ? ` · 展开后覆盖 ${previewTotal} 个账号` : ''}
+          </span>
+          <div className={styles.selectedChips}>
+            {selectedCount === 0 && <span className={ui.muted}>尚未选择，请在上方按年级 / 班级 / 身份 / 成员选择</span>}
+            {grades.map((g) => (
+              <span className={styles.selectedChip} key={`grade-${g}`}>
+                <span className={styles.chipTag}>年级</span>
+                {g}
+                <button type="button" aria-label={`移除 ${g}`} onClick={() => setGrades((prev) => prev.filter((x) => x !== g))}>
+                  <X size={12} />
+                </button>
               </span>
-              <div className={styles.selectedChips}>
-                {selectedGroups.length === 0 && <span className={ui.muted}>尚未选择，请在上方点选身份组</span>}
-                {selectedGroups.map((g) => (
-                  <span className={styles.selectedChip} key={g.id}>
-                    {g.name}
-                    <button
-                      type="button"
-                      aria-label={`移除 ${g.name}`}
-                      onClick={() => setGroupIds((prev) => prev.filter((x) => x !== g.id))}
-                    >
-                      <X size={12} />
-                    </button>
+            ))}
+            {classes.map((c) => (
+              <span className={styles.selectedChip} key={`class-${c}`}>
+                <span className={styles.chipTag}>班级</span>
+                {c}
+                <button type="button" aria-label={`移除 ${c}`} onClick={() => setClasses((prev) => prev.filter((x) => x !== c))}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            {identityIds.map((id) => (
+              <span className={styles.selectedChip} key={`identity-${id}`}>
+                <span className={styles.chipTag}>身份</span>
+                {identityName(id)}
+                <button type="button" aria-label={`移除 ${identityName(id)}`} onClick={() => setIdentityIds((prev) => prev.filter((x) => x !== id))}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            {userIds.map((id) => {
+              const member = previewMembers.find((m) => m.id === id)
+              const fallback = accountsQuery.data?.items.find((u) => u.id === id)
+              const label = member
+                ? `${member.name || '—'}(${member.student_no})`
+                : fallback
+                  ? `${fallback.name || '—'}(${fallback.student_no})`
+                  : id.slice(0, 8)
+              return (
+                <span className={styles.selectedChip} key={`user-${id}`}>
+                  <span className={styles.chipTag}>成员</span>
+                  {label}
+                  <button type="button" aria-label={`移除 ${label}`} onClick={() => setUserIds((prev) => prev.filter((x) => x !== id))}>
+                    <X size={12} />
+                  </button>
+                </span>
+              )
+            })}
+            {legacyGroupIds.map((id, i) => (
+              <span className={styles.selectedChip} key={`group-${id}`}>
+                <span className={styles.chipTag}>历史身份组</span>
+                {legacyGroupLabels[i] || id.slice(0, 8)}
+                <button
+                  type="button"
+                  aria-label={`移除 ${legacyGroupLabels[i] || id}`}
+                  onClick={() => {
+                    setLegacyGroupIds((prev) => prev.filter((x) => x !== id))
+                    setLegacyGroupLabels((prev) => prev.filter((_, idx) => idx !== i))
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+          {selectedCount > 0 && (
+            <button type="button" className={styles.clearSelected} onClick={clearAll}>
+              清空全部
+            </button>
+          )}
+        </div>
+
+        {/* ---------- 展开结果预览：验证「选了就生效」 ---------- */}
+        {selectedCount > 0 && (
+          <div className={styles.previewBox}>
+            <div className={styles.previewHead}>
+              <span>
+                展开结果：{previewQuery.isFetching ? '计算中…' : `${previewTotal} 个班级/账号`}
+              </span>
+              {previewQuery.data?.notice && <span className={styles.previewWarn}>{previewQuery.data.notice}</span>}
+            </div>
+            {previewTotal > 0 && (
+              <div className={styles.previewList}>
+                {previewMembers.slice(0, 120).map((m) => (
+                  <span className={styles.previewItem} key={m.id}>
+                    {m.grade}
+                    {m.class_name} · {m.name || '—'}
                   </span>
                 ))}
+                {previewTotal > 120 && <span className={ui.muted}>还有 {previewTotal - 120} 个…</span>}
               </div>
-              {selectedGroups.length > 0 && (
-                <button type="button" className={styles.clearSelected} onClick={() => setGroupIds([])}>
-                  清空已选
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {mode === 'accounts' && (
-          <div className={styles.scopeBox}>
-            <div className={ui.inputWrap} style={{ marginBottom: 10 }}>
-              <input className={ui.input} placeholder="搜索姓名或学号" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
-              <span className={ui.adornment}><Search size={15} /></span>
-            </div>
-            <div className={styles.accountList}>
-              {(accountsQuery.data?.items ?? []).map((u) => (
-                <Checkbox
-                  key={u.id}
-                  checked={userIds.includes(u.id)}
-                  onChange={() => setUserIds(toggle(userIds, u.id))}
-                  label={`${u.grade}${u.class_name} · ${u.name} (${u.student_no})`}
-                />
-              ))}
-              {accountsQuery.isLoading && <span className={ui.muted}>加载中…</span>}
-            </div>
+            )}
           </div>
         )}
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -49,8 +50,238 @@ type taskReq struct {
 	AllowedExtensions []string `json:"allowed_extensions"`
 	Grades            []string `json:"grades"`
 	Classes           []string `json:"classes"`
+	IdentityTypeIDs   []string `json:"identity_type_ids"`
 	UserIDs           []string `json:"user_ids"`
-	IdentityGroupIDs  []string `json:"identity_group_ids"`
+	// IdentityGroupIDs 已废弃：身份组功能下线，仅用于兼容历史任务（旧任务回显后原样回传）。
+	IdentityGroupIDs []string `json:"identity_group_ids"`
+}
+
+// participantScope 任务参与范围：年级 / 班级 / 身份 / 具体成员四类条件取并集后再去重。
+type participantScope struct {
+	Grades          []string
+	Classes         []string
+	IdentityTypeIDs []string
+	UserIDs         []string
+	// LegacyGroupIDs 历史身份组，仅用于兼容旧任务，不再作为发布入口。
+	LegacyGroupIDs []string
+}
+
+// scopeOf 把请求体转换为参与范围。
+func (r taskReq) scopeOf() participantScope {
+	return participantScope{
+		Grades:          r.Grades,
+		Classes:         r.Classes,
+		IdentityTypeIDs: r.IdentityTypeIDs,
+		UserIDs:         r.UserIDs,
+		LegacyGroupIDs:  r.IdentityGroupIDs,
+	}
+}
+
+func (s participantScope) empty() bool {
+	return len(s.Grades) == 0 && len(s.Classes) == 0 && len(s.IdentityTypeIDs) == 0 &&
+		len(s.UserIDs) == 0 && len(s.LegacyGroupIDs) == 0
+}
+
+// normalizeScope 去空白、去重并校验 UUID 形态，保证四类条件在同一次查询里合并。
+func normalizeScope(s participantScope) (participantScope, error) {
+	identityIDs, err := normalizeUUIDList(s.IdentityTypeIDs)
+	if err != nil {
+		return s, err
+	}
+	userIDs, err := normalizeUUIDList(s.UserIDs)
+	if err != nil {
+		return s, err
+	}
+	groupIDs, err := normalizeUUIDList(s.LegacyGroupIDs)
+	if err != nil {
+		return s, err
+	}
+	return participantScope{
+		Grades:          normalizeTextList(s.Grades),
+		Classes:         normalizeTextList(s.Classes),
+		IdentityTypeIDs: identityIDs,
+		UserIDs:         userIDs,
+		LegacyGroupIDs:  groupIDs,
+	}, nil
+}
+
+// normalizeTextList 去空白并去重，保持原有顺序。
+func normalizeTextList(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, raw := range in {
+		v := strings.TrimSpace(raw)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func normalizeUUIDList(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, raw := range in {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		id, ok := parseUUID(v)
+		if !ok {
+			return nil, fmt.Errorf("参与范围参数不合法")
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// legacyIdentityGroups 读取历史身份组；已删除的身份组直接跳过，避免旧任务无法再次编辑。
+func (a *App) legacyIdentityGroups(ids []string) ([]model.IdentityGroup, error) {
+	out := make([]model.IdentityGroup, 0, len(ids))
+	for _, id := range ids {
+		var g model.IdentityGroup
+		err := a.DB.First(&g, "id = ?", id).Error
+		if err != nil {
+			if err == gorm.ErrRecordNotFound {
+				continue
+			}
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// validateIdentityTypes 校验所选身份是否仍然存在。
+func (a *App) validateIdentityTypes(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var count int64
+	if err := a.DB.Model(&model.IdentityType{}).Where("id IN ?", ids).Count(&count).Error; err != nil {
+		return err
+	}
+	if int(count) != len(ids) {
+		return fmt.Errorf("所选身份不存在或已删除")
+	}
+	return nil
+}
+
+// errNoParticipants 表示所选范围没有任何可用上传账号（与“参数不合法”区分开，
+// 便于编辑旧任务时容忍已被清理的历史范围条件）。
+var errNoParticipants = fmt.Errorf("所选范围内没有可用的上传账号，请调整年级、班级、身份或成员")
+
+// resolveParticipants 解析任务参与范围对应的上传账号（团支书）。
+// 年级、班级、身份与具体成员四类条件在一条查询中取并集，数据库天然去重；
+// 历史身份组条件一并并入，保证旧任务仍可正确展开。
+func (a *App) resolveParticipants(s participantScope) ([]model.User, error) {
+	if s.empty() {
+		return nil, fmt.Errorf("请选择参与年级、班级、身份或具体成员")
+	}
+	if err := a.validateIdentityTypes(s.IdentityTypeIDs); err != nil {
+		return nil, err
+	}
+	groups, err := a.legacyIdentityGroups(s.LegacyGroupIDs)
+	if err != nil {
+		return nil, err
+	}
+	scope := a.DB.Where("1 = 0")
+	if len(s.Grades) > 0 {
+		scope = scope.Or("grade IN ?", s.Grades)
+	}
+	if len(s.Classes) > 0 {
+		scope = scope.Or("(grade || class_name) IN ?", s.Classes)
+	}
+	if len(s.IdentityTypeIDs) > 0 {
+		scope = scope.Or("identity_type_id IN ?", s.IdentityTypeIDs)
+	}
+	if len(s.UserIDs) > 0 {
+		scope = scope.Or("id IN ?", s.UserIDs)
+	}
+	for _, g := range groups {
+		switch g.ScopeType {
+		case model.IdentityScopeGrade:
+			scope = scope.Or("(identity_type_id = ? AND grade = ?)", g.IdentityTypeID, g.Grade)
+		case model.IdentityScopeClass:
+			scope = scope.Or("(identity_type_id = ? AND grade = ? AND class_name = ?)",
+				g.IdentityTypeID, g.Grade, g.ClassName)
+		default:
+			scope = scope.Or("identity_type_id = ?", g.IdentityTypeID)
+		}
+	}
+	var users []model.User
+	if err := a.DB.Model(&model.User{}).
+		Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive).
+		Where(scope).
+		Order("grade DESC, class_name ASC, student_no ASC").
+		Find(&users).Error; err != nil {
+		return nil, err
+	}
+	if len(users) == 0 {
+		return nil, errNoParticipants
+	}
+	return users, nil
+}
+
+// scopeJSON 把参与范围写入任务的 target_scope，保持与历史结构兼容。
+func (a *App) scopeJSON(s participantScope) (model.JSONMap, error) {
+	scope := model.JSONMap{}
+	if len(s.Grades) > 0 {
+		scope["grades"] = s.Grades
+	}
+	if len(s.Classes) > 0 {
+		scope["classes"] = s.Classes
+	}
+	if len(s.IdentityTypeIDs) > 0 {
+		scope["identity_type_ids"] = s.IdentityTypeIDs
+		scope["identity_type_labels"] = a.identityTypeLabels(s.IdentityTypeIDs)
+	}
+	if len(s.UserIDs) > 0 {
+		scope["user_ids"] = s.UserIDs
+	}
+	if len(s.LegacyGroupIDs) > 0 {
+		groups, err := a.legacyIdentityGroups(s.LegacyGroupIDs)
+		if err != nil {
+			return nil, err
+		}
+		groupIDs := make([]string, 0, len(groups))
+		labels := make([]string, 0, len(groups))
+		for _, g := range groups {
+			groupIDs = append(groupIDs, g.ID)
+			labels = append(labels, g.Name)
+		}
+		if len(groupIDs) > 0 {
+			scope["identity_group_ids"] = groupIDs
+			scope["identity_group_labels"] = labels
+		}
+	}
+	return scope, nil
+}
+
+// identityTypeLabels 按 ID 顺序返回身份名称，用于任务范围回显。
+func (a *App) identityTypeLabels(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	var types []model.IdentityType
+	a.DB.Where("id IN ?", ids).Find(&types)
+	names := map[string]string{}
+	for _, t := range types {
+		names[t.ID] = t.Name
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if name, ok := names[id]; ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func parseTimeFlexible(s string) (time.Time, error) {
@@ -84,71 +315,6 @@ func normalizeExtensions(in []string) ([]string, error) {
 	return out, nil
 }
 
-// loadIdentityGroups 读取并去重任务发布时选择的身份组。
-func (a *App) loadIdentityGroups(ids []string) ([]model.IdentityGroup, error) {
-	out := make([]model.IdentityGroup, 0, len(ids))
-	seen := map[string]bool{}
-	for _, raw := range ids {
-		id, ok := parseUUID(strings.TrimSpace(raw))
-		if !ok {
-			return nil, fmt.Errorf("身份组参数不合法")
-		}
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		var g model.IdentityGroup
-		if err := a.DB.First(&g, "id = ?", id).Error; err != nil {
-			return nil, fmt.Errorf("所选身份组不存在或已删除")
-		}
-		out = append(out, g)
-	}
-	return out, nil
-}
-
-// resolveParticipants 解析任务参与范围对应的上传账号。
-// 支持按年级、按班级、指定账号与身份组四类条件，四者取并集。
-func (a *App) resolveParticipants(req taskReq) ([]model.User, error) {
-	if len(req.Grades) == 0 && len(req.Classes) == 0 && len(req.UserIDs) == 0 && len(req.IdentityGroupIDs) == 0 {
-		return nil, fmt.Errorf("请选择参与年级、班级、身份组或指定账号")
-	}
-	groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
-	if err != nil {
-		return nil, err
-	}
-	q := a.DB.Model(&model.User{}).Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive)
-	scope := a.DB.Where("1 = 0")
-	if len(req.Grades) > 0 {
-		scope = scope.Or("grade IN ?", req.Grades)
-	}
-	if len(req.Classes) > 0 {
-		scope = scope.Or("(grade || class_name) IN ?", req.Classes)
-	}
-	if len(req.UserIDs) > 0 {
-		scope = scope.Or("id IN ?", req.UserIDs)
-	}
-	for _, g := range groups {
-		switch g.ScopeType {
-		case model.IdentityScopeGrade:
-			scope = scope.Or("(identity_type_id = ? AND grade = ?)", g.IdentityTypeID, g.Grade)
-		case model.IdentityScopeClass:
-			scope = scope.Or("(identity_type_id = ? AND grade = ? AND class_name = ?)",
-				g.IdentityTypeID, g.Grade, g.ClassName)
-		default:
-			scope = scope.Or("identity_type_id = ?", g.IdentityTypeID)
-		}
-	}
-	q = q.Where(scope)
-	var users []model.User
-	if err := q.Find(&users).Error; err != nil {
-		return nil, err
-	}
-	if len(users) == 0 {
-		return nil, fmt.Errorf("所选范围内没有可用的上传账号（身份组可能没有匹配人员）")
-	}
-	return users, nil
-}
-
 func (a *App) createTask(c *gin.Context) {
 	var req taskReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -176,12 +342,17 @@ func (a *App) createTask(c *gin.Context) {
 		response.BadRequest(c, err.Error())
 		return
 	}
-	users, err := a.resolveParticipants(req)
+	partScope, err := normalizeScope(req.scopeOf())
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return
 	}
-	groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
+	users, err := a.resolveParticipants(partScope)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	scope, err := a.scopeJSON(partScope)
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return
@@ -190,31 +361,6 @@ func (a *App) createTask(c *gin.Context) {
 	if err := a.Store.MkdirAll(rootDir + "/_committee_custom"); err != nil {
 		response.ServerError(c, "任务目录创建失败")
 		return
-	}
-	scope := model.JSONMap{}
-	if len(req.Grades) > 0 {
-		scope["grades"] = req.Grades
-	}
-	if len(req.Classes) > 0 {
-		scope["classes"] = req.Classes
-	}
-	if len(req.UserIDs) > 0 {
-		scope["user_ids"] = req.UserIDs
-	}
-	if len(req.IdentityGroupIDs) > 0 {
-		groupIDs := make([]string, 0, len(req.IdentityGroupIDs))
-		labels := make([]string, 0, len(req.IdentityGroupIDs))
-		seen := map[string]bool{}
-		for _, g := range groups {
-			if seen[g.ID] {
-				continue
-			}
-			seen[g.ID] = true
-			groupIDs = append(groupIDs, g.ID)
-			labels = append(labels, g.Name)
-		}
-		scope["identity_group_ids"] = groupIDs
-		scope["identity_group_labels"] = labels
 	}
 	task := model.Task{
 		ID: uuid.NewString(), Title: req.Title, StartTime: start, EndTime: end,
@@ -388,44 +534,25 @@ func (a *App) updateTask(c *gin.Context) {
 		}
 		updates["allowed_extensions"] = model.StringSlice(exts)
 	}
-	if len(req.Grades) > 0 || len(req.Classes) > 0 || len(req.UserIDs) > 0 || len(req.IdentityGroupIDs) > 0 {
-		users, err := a.resolveParticipants(req)
+	if !req.scopeOf().empty() {
+		partScope, err := normalizeScope(req.scopeOf())
 		if err != nil {
 			response.BadRequest(c, err.Error())
 			return
 		}
-		groups, err := a.loadIdentityGroups(req.IdentityGroupIDs)
-		if err != nil {
+		users, err := a.resolveParticipants(partScope)
+		if err != nil && !errors.Is(err, errNoParticipants) {
 			response.BadRequest(c, err.Error())
 			return
 		}
-		scope := model.JSONMap{}
-		if len(req.Grades) > 0 {
-			scope["grades"] = req.Grades
-		}
-		if len(req.Classes) > 0 {
-			scope["classes"] = req.Classes
-		}
-		if len(req.UserIDs) > 0 {
-			scope["user_ids"] = req.UserIDs
-		}
-		if len(req.IdentityGroupIDs) > 0 {
-			groupIDs := make([]string, 0, len(groups))
-			labels := make([]string, 0, len(groups))
-			seen := map[string]bool{}
-			for _, g := range groups {
-				if seen[g.ID] {
-					continue
-				}
-				seen[g.ID] = true
-				groupIDs = append(groupIDs, g.ID)
-				labels = append(labels, g.Name)
-			}
-			scope["identity_group_ids"] = groupIDs
-			scope["identity_group_labels"] = labels
+		scope, err := a.scopeJSON(partScope)
+		if err != nil {
+			response.BadRequest(c, err.Error())
+			return
 		}
 		updates["target_scope"] = scope
 		// 追加新参与班级，已存在的保持不动。
+		// 若历史范围条件已失效（选中班级被删除等），仅更新范围快照，不阻断旧任务编辑。
 		for i := range users {
 			u := users[i]
 			var count int64
@@ -450,6 +577,40 @@ func (a *App) updateTask(c *gin.Context) {
 	a.DB.First(task, "id = ?", task.ID)
 	st, _ := a.computeTaskStats(task.ID)
 	response.OK(c, gin.H{"task": a.toTaskView(task, st, actor)})
+}
+
+// previewParticipants 在发布任务前展开参与范围，返回去重后的实际成员清单，
+// 供前端展示“按年级 / 班级 / 身份 / 成员”合并后的真实覆盖人数。
+func (a *App) previewParticipants(c *gin.Context) {
+	var req taskReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "参数格式不正确")
+		return
+	}
+	partScope, err := normalizeScope(req.scopeOf())
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	if partScope.empty() {
+		response.OK(c, gin.H{"items": []any{}, "total": 0})
+		return
+	}
+	users, err := a.resolveParticipants(partScope)
+	if err != nil {
+		// 范围为空不是参数错误，前端需要区分“未选”与“无匹配”。
+		notice := err.Error()
+		response.OK(c, gin.H{"items": []any{}, "total": 0, "notice": notice})
+		return
+	}
+	items := make([]gin.H, 0, len(users))
+	for _, u := range users {
+		items = append(items, gin.H{
+			"id": u.ID, "student_no": u.StudentNo, "name": u.Name,
+			"grade": u.Grade, "class_name": u.ClassName,
+		})
+	}
+	response.OK(c, gin.H{"items": items, "total": len(items)})
 }
 
 func (a *App) addParticipant(task *model.Task, u *model.User) (*model.TaskSubmission, error) {

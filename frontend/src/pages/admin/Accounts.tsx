@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
 import { Ban, Clipboard, Copy, Download, KeyRound, Pencil, Search, ShieldCheck, Trash2, Upload, UserPlus, Users } from 'lucide-react'
@@ -19,6 +19,30 @@ import ui from '@/components/ui.module.css'
 import styles from './Accounts.module.css'
 
 type RoleFilter = '' | 'secretary' | 'committee'
+
+/** 身份与角色的匹配规则：团委账号只能使用「团委」身份，团支书账号可选 团支书 / 团员 / 入团积极分子。 */
+function identityOptionsForRole(types: IdentityType[], role: 'secretary' | 'committee' | 'super_admin') {
+  const isStaff = role === 'committee' || role === 'super_admin'
+  const allowed = types.filter((t) => (isStaff ? t.code === 'committee' : t.code !== 'committee'))
+  return allowed.map((t) => ({ value: t.id, label: t.name }))
+}
+
+/** 角色切换后，若当前身份不再适用则回落到该角色的默认身份。 */
+function defaultIdentityId(types: IdentityType[], role: 'secretary' | 'committee' | 'super_admin') {
+  const isStaff = role === 'committee' || role === 'super_admin'
+  const code = isStaff ? 'committee' : 'secretary'
+  return types.find((t) => t.code === code)?.id ?? ''
+}
+
+/** 身份下拉：一次性取回全部身份，再按当前角色收敛候选（切换角色不重新请求）。 */
+function useIdentityOptions(role: 'secretary' | 'committee' | 'super_admin') {
+  const query = useQuery({
+    queryKey: ['identity-types'],
+    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
+  })
+  const types = query.data?.items ?? []
+  return { types, options: identityOptionsForRole(types, role) }
+}
 
 interface Credential {
   student_no: string
@@ -562,10 +586,22 @@ function CreateUserModal({
   const [identityId, setIdentityId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const identityTypesQuery = useQuery({
-    queryKey: ['identity-types'],
-    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
-  })
+  const { types: allTypes, options: identityOptions } = useIdentityOptions(role)
+
+  // 身份数据加载完成后，若尚未选择则落到当前角色的默认身份（团支书 / 团委）。
+  useEffect(() => {
+    if (!open || identityId || allTypes.length === 0) return
+    setIdentityId(defaultIdentityId(allTypes, role))
+  }, [open, identityId, allTypes, role])
+
+  // 切换角色时把不匹配的身份换成该角色的默认身份，避免提交非法组合。
+  const changeRole = (next: 'secretary' | 'committee') => {
+    setRole(next)
+    const allowed = identityOptionsForRole(allTypes, next)
+    if (!allowed.some((o) => o.value === identityId)) {
+      setIdentityId(defaultIdentityId(allTypes, next))
+    }
+  }
 
   const submit = async () => {
     setError('')
@@ -611,7 +647,7 @@ function CreateUserModal({
           <SelectField
             label="角色"
             value={role}
-            onChange={(v) => setRole(v as 'secretary' | 'committee')}
+            onChange={(v) => changeRole(v as 'secretary' | 'committee')}
             options={[
               { value: 'secretary', label: '团支书' },
               ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
@@ -621,9 +657,9 @@ function CreateUserModal({
             label="身份"
             value={identityId}
             onChange={setIdentityId}
-            placeholder="留空则按角色自动设置"
-            options={(identityTypesQuery.data?.items ?? []).map((t) => ({ value: t.id, label: t.name }))}
-            hint="用于身份组圈选与人员筛选，如 团员 / 入团积极分子"
+            placeholder="选择身份"
+            options={identityOptions}
+            hint="团支书可选 团支书 / 团员 / 入团积极分子；身份用于人员筛选与任务范围"
           />
         </div>
         {error && <div className={ui.error}>{error}</div>}
@@ -883,10 +919,16 @@ function EditUserModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedId, setLoadedId] = useState('')
-  const identityTypesQuery = useQuery({
-    queryKey: ['identity-types'],
-    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
-  })
+  const { types: allTypes, options: identityOptions } = useIdentityOptions(role)
+
+  // 切换角色时把不匹配的身份换成该角色的默认身份。
+  const changeRole = (next: 'secretary' | 'committee') => {
+    setRole(next)
+    const allowed = identityOptionsForRole(allTypes, next)
+    if (!allowed.some((o) => o.value === identityId)) {
+      setIdentityId(defaultIdentityId(allTypes, next))
+    }
+  }
 
   if (user && loadedId !== user.id) {
     setLoadedId(user.id)
@@ -959,7 +1001,7 @@ function EditUserModal({
             <SelectField
               label="角色"
               value={role}
-              onChange={(v) => setRole(v as 'secretary' | 'committee')}
+              onChange={(v) => changeRole(v as 'secretary' | 'committee')}
               options={[
                 { value: 'secretary', label: '团支书' },
                 ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
@@ -970,8 +1012,8 @@ function EditUserModal({
               value={identityId}
               onChange={setIdentityId}
               placeholder="未设置身份"
-              options={(identityTypesQuery.data?.items ?? []).map((t) => ({ value: t.id, label: t.name }))}
-              hint="身份用于身份组圈选与人员筛选"
+              options={identityOptions}
+              hint="团支书可选 团支书 / 团员 / 入团积极分子；改角色会自动切换为对应默认身份"
             />
           </div>
         )}
