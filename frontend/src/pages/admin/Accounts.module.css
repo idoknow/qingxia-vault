@@ -112,6 +112,12 @@
   line-height: 1.7;
 }
 
+.userWrap,
+.credWrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ===== 手机（≤640px）：筛选、列表、导入预览与密码清单重排 ===== */
 @media (max-width: 640px) {
   .toolbar {
     gap: 8px;
@@ -122,5 +128,217 @@
   .selectSmall {
     width: calc(50% - 4px);
     height: 42px;
+  }
+  .toolbar > span:last-child {
+    flex: 1 1 100%;
+    font-size: 11.5px;
+  }
+
+  /* 账号列表：表格转卡片 */
+  .userWrap {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .userTable,
+  .userTable tbody,
+  .userTable tr,
+  .userTable td {
+    display: block;
+    width: auto;
+  }
+  .userTable thead {
+    display: none;
+  }
+  .userTable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 6px;
+    position: relative;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    margin-bottom: 8px;
+    background: var(--color-bg-page);
+  }
+  .userTable tbody tr:last-child {
+    margin-bottom: 0;
+  }
+  .userTable td {
+    min-width: 0;
+    border: none;
+    padding: 0;
+    white-space: normal;
+  }
+  .userTable td:nth-child(1) {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12px;
+  }
+  .userTable td:nth-child(1)::before {
+    content: '学号 ';
+    font-family: var(--font-sans);
+    color: var(--color-text-muted);
+  }
+  .userTable td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 1;
+    padding-right: 4px;
+    font-size: 13.5px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .userTable td:nth-child(3) {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 11.5px;
+    color: var(--color-text-secondary);
+  }
+  .userTable td:nth-child(3)::before {
+    content: '班级 ';
+    color: var(--color-text-muted);
+  }
+  .userTable td:nth-child(4) {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .userTable td:nth-child(5) {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: right;
+  }
+  .userTable td:nth-child(6) {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    font-size: 11px;
+  }
+  .userTable td:nth-child(6)::before {
+    content: '密码 ';
+    color: var(--color-text-muted);
+  }
+  .userTable td:nth-child(7) {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    margin-top: 2px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-default);
+  }
+  .userTable .rowActions {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  /* 初始密码清单：一行一张卡片 */
+  .credWrap {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .credTable,
+  .credTable tbody,
+  .credTable tr,
+  .credTable td {
+    display: block;
+    width: auto;
+  }
+  .credTable thead {
+    display: none;
+  }
+  .credTable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 10px;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    margin-bottom: 8px;
+    background: var(--color-bg-page);
+  }
+  .credTable tbody tr:last-child {
+    margin-bottom: 0;
+  }
+  .credTable td {
+    min-width: 0;
+    border: none;
+    padding: 0;
+    white-space: normal;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .credTable td::before {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 10.5px;
+    color: var(--color-text-muted);
+  }
+  .credTable td:nth-child(1)::before {
+    content: '学号';
+  }
+  .credTable td:nth-child(2)::before {
+    content: '姓名';
+  }
+  .credTable td:nth-child(3)::before {
+    content: '班级';
+  }
+  .credTable td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+  .credTable td:nth-child(4)::before {
+    content: '初始密码';
+  }
+  .credTable .credential {
+    display: inline-block;
+    padding: 4px 8px;
+    font-size: 14px;
+  }
+
+  /* 导入预览：横向表格改为纵向卡片，输入框不再需要左右滑动 */
+  .importTable {
+    border: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .importHead {
+    display: none;
+  }
+  .importRow {
+    position: relative;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    margin-bottom: 8px;
+    background: var(--color-bg-page);
+  }
+  .importRow:last-child {
+    margin-bottom: 0;
+  }
+  .importRow .rowIndex {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+  .importRow .cell {
+    height: 40px;
+    font-size: 16px;
+    background: var(--color-bg-subtle);
+  }
+  .importRow .cell:nth-of-type(1),
+  .importRow .cell:nth-of-type(2) {
+    grid-column: 1 / -1;
+  }
+  .importRow .cell:nth-of-type(1) {
+    padding-right: 36px;
+  }
+  .importRow > span:last-child {
+    grid-column: 1 / -1;
+    font-size: 11px;
+  }
+  .importSummary {
+    gap: 12px;
+    font-size: 11px;
   }
 }

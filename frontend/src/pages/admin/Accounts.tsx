@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
-import { Download, KeyRound, Pencil, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import { Copy, Download, KeyRound, Pencil, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react'
 import { api } from '@/lib/api'
 import { gradeOptions, ROLE_LABEL } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -73,6 +73,45 @@ export function AccountsPage() {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, '初始密码分发清单')
     XLSX.writeFile(wb, filename)
+  }
+
+  const copyCredentials = async (list: Credential[]) => {
+    if (list.length === 0) return
+    const lines = [
+      ['年级', '班级', '姓名', '学号', '初始密码', '提示'].join('\t'),
+      ...list.map((c) =>
+        [c.grade ?? '', c.class_name ?? '', c.name ?? '', c.student_no, c.initial_password, '首次登录必须修改密码'].join('\t'),
+      ),
+    ]
+    const text = lines.join('\n')
+    try {
+      let copied = false
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(text)
+          copied = true
+        } catch {
+          // 非 HTTPS 或权限受限时回退到传统复制方式
+        }
+      }
+      if (!copied) {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        try {
+          copied = document.execCommand('copy')
+        } finally {
+          document.body.removeChild(textarea)
+        }
+      }
+      if (!copied) throw new Error('copy failed')
+      toast.success(`已复制 ${list.length} 条账号信息，可直接粘贴到表格或聊天窗口`)
+    } catch {
+      toast.error('复制失败，请检查浏览器剪贴板权限')
+    }
   }
 
   const resetPassword = async () => {
@@ -184,8 +223,8 @@ export function AccountsPage() {
 
       {items.length > 0 && (
         <>
-          <div className={ui.tableWrap}>
-            <table className={ui.table}>
+          <div className={cx(ui.tableWrap, styles.userWrap)}>
+            <table className={cx(ui.table, styles.userTable)}>
               <thead>
                 <tr>
                   <th>学号</th>
@@ -280,10 +319,13 @@ export function AccountsPage() {
         onClose={() => setCredentials(null)}
         wide
         title="初始密码分发清单"
-        description="密码仅本次显示，请立即导出并通过安全渠道分发。关闭后将无法再次查看明文。"
+        description="密码仅本次显示，请立即复制或导出并通过安全渠道分发。关闭后将无法再次查看明文。"
         footer={
           <>
             <Button variant="secondary" onClick={() => setCredentials(null)}>关闭</Button>
+            <Button variant="secondary" icon={<Copy size={14} />} onClick={() => void copyCredentials(credentials ?? [])}>
+              复制内容
+            </Button>
             <Button
               variant="primary"
               icon={<Download size={14} />}
@@ -297,8 +339,8 @@ export function AccountsPage() {
         <div className={styles.hintBox} style={{ marginBottom: 12 }}>
           数据库仅保存 Argon2id 哈希，系统无法找回这些密码。若清单遗失，请对相应账号执行“重置密码”。
         </div>
-        <div className={ui.tableWrap}>
-          <table className={ui.table}>
+        <div className={cx(ui.tableWrap, styles.credWrap)}>
+          <table className={cx(ui.table, styles.credTable)}>
             <thead>
               <tr>
                 <th>学号</th>
@@ -614,24 +656,28 @@ function ImportModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
                   value={r.student_no}
                   onChange={(e) => updateRow(i, 'student_no', e.target.value)}
                   placeholder="学号"
+                  aria-label="学号"
                 />
                 <input
                   className={cx(styles.cell, r.missing?.includes('name') && styles.cellMissing)}
                   value={r.name}
                   onChange={(e) => updateRow(i, 'name', e.target.value)}
                   placeholder="姓名"
+                  aria-label="姓名"
                 />
                 <input
                   className={cx(styles.cell, r.missing?.includes('grade') && styles.cellMissing)}
                   value={r.grade}
                   onChange={(e) => updateRow(i, 'grade', e.target.value)}
-                  placeholder="2026级"
+                  placeholder="年级 2026级"
+                  aria-label="年级"
                 />
                 <input
                   className={cx(styles.cell, r.missing?.includes('class_name') && styles.cellMissing)}
                   value={r.class_name}
                   onChange={(e) => updateRow(i, 'class_name', e.target.value)}
-                  placeholder="3班"
+                  placeholder="班级 3班"
+                  aria-label="班级"
                 />
                 <span style={{ fontSize: 11, color: r.duplicate || r.error ? 'var(--color-status-danger)' : 'var(--color-text-muted)' }}>
                   {r.error || (r.duplicate ? '学号重复' : r.missing?.length ? '信息待补全' : '就绪')}
