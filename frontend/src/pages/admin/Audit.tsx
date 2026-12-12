@@ -117,8 +117,8 @@ export function AuditPage() {
 
       {items.length > 0 && (
         <>
-          <div className={ui.tableWrap}>
-            <table className={ui.table}>
+          <div className={`${ui.tableWrap} ${styles.logWrap}`}>
+            <table className={`${ui.table} ${styles.logTable}`}>
               <thead>
                 <tr>
                   <th style={{ width: 110 }}>类型</th>

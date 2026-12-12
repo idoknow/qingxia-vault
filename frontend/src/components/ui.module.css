@@ -771,4 +771,48 @@
   .textarea {
     font-size: 16px;
   }
+  /* 抽屉内边距收紧，标签页可横向滑动 */
+  .drawerHeader {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .drawerBody {
+    padding: 16px;
+    padding-bottom: calc(16px + var(--safe-bottom, 0px));
+  }
+  .drawerFooter {
+    padding: 12px 16px;
+    padding-bottom: calc(12px + var(--safe-bottom, 0px));
+    flex-wrap: wrap;
+  }
+  .tabs {
+    gap: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .segmented {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .segmented::-webkit-scrollbar {
+    display: none;
+  }
+  .segment {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .modalHeader,
+  .modalBody,
+  .modalFooter {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
