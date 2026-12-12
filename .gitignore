@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+frontend/dist/
+backend/bin/
+backend/tmp/
+
+# env & secrets
+.env
+.env.local
+*.kek
+deploy/secrets/*
+!deploy/secrets/README.md
+
+# runtime data
+data/
+storage/
+logs/
+*.log
+
+# editor / os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# go
+backend/qingxia-vault
+backend/server.exe
+coverage.out

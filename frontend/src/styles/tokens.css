@@ -1,0 +1,60 @@
+/*
+ * 青匣 Design Tokens —— 瑞士极简黑白灰阶 + Apple HIG 统一圆角体系。
+ * 全站禁止 TailwindCSS，组件样式一律通过 CSS Modules + 本文件变量实现。
+ */
+:root {
+  /* 黑白灰阶色板 */
+  --color-bg-page: #ffffff;
+  --color-bg-subtle: #f7f7f8;
+  --color-bg-hover: #f0f0f2;
+  --color-bg-inverse: #0a0a0a;
+
+  --color-text-primary: #0a0a0a;
+  --color-text-secondary: #52525b;
+  --color-text-muted: #a1a1aa;
+  --color-text-inverse: #ffffff;
+
+  /* 边框与分割线 */
+  --color-border-default: #e4e4e7;
+  --color-border-strong: #0a0a0a;
+
+  /* 状态语义色（极简低饱和或纯黑白标识） */
+  --color-status-success: #18181b;
+  --color-status-danger: #dc2626;
+  --color-status-warning: #d97706;
+
+  /* 字体与排版 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+  --text-2xl: 36px;
+
+  /* 苹果风格统一圆角阶梯（R_outer = R_inner + padding） */
+  --radius-xs: 8px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* 间距与苹果风弹簧动效曲线 */
+  --space-unit: 8px;
+  --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-base: 260ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 层级 */
+  --z-dropdown: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  /* 阴影：仅用于浮层，列表与卡片使用 1px 边框 */
+  --shadow-pop: 0 8px 32px rgba(10, 10, 10, 0.08), 0 2px 8px rgba(10, 10, 10, 0.04);
+  --shadow-modal: 0 24px 64px rgba(10, 10, 10, 0.16);
+}

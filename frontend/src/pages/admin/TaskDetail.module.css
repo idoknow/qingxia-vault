@@ -1,0 +1,149 @@
+.kpiRow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.kpi {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+.kpiLabel {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  letter-spacing: 0.04em;
+}
+.kpiValue {
+  margin-top: 6px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.barPanel {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.donut {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: conic-gradient(var(--color-bg-inverse) var(--pct), #f0f0f2 0);
+  position: relative;
+}
+.donut::after {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  background: #fff;
+}
+.donutInner {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+}
+.donutValue {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.donutLabel {
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+.toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.right {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gradeTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gradeChip {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-pill);
+  background: #fff;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+.gradeChipActive {
+  background: var(--color-bg-inverse);
+  border-color: var(--color-bg-inverse);
+  color: #fff;
+}
+.doneCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.selectedBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-inverse);
+  color: #fff;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.selectedBar button {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #fff;
+  border-radius: var(--radius-xs);
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+.selectedBar button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-bottom: 10px;
+}
+.backLink:hover {
+  color: var(--color-text-primary);
+}
+@media (max-width: 900px) {
+  .kpiRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

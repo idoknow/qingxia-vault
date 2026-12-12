@@ -1,0 +1,705 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import {
+  ChevronLeft,
+  Clipboard,
+  Download,
+  File,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  FolderInput,
+  FolderPlus,
+  Image,
+  Lock,
+  Move,
+  Package,
+  Pencil,
+  ScanSearch,
+  Search,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react'
+import { api, downloadFiles, saveBlob } from '@/lib/api'
+import { formatBytes, formatDateTime } from '@/lib/format'
+import { toast } from '@/stores/ui'
+import { Button, IconButton } from '@/components/Button'
+import { PageHeader, Pagination, EmptyState, Spinner } from '@/components/Common'
+import { Segmented, Tabs } from '@/components/Segmented'
+import { Modal } from '@/components/Modal'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { FilePreview } from '@/components/FilePreview'
+import { SliderCaptcha } from '@/components/SliderCaptcha'
+import { TextField, PasswordField } from '@/components/Field'
+import { UploadPanel } from '@/features/upload/UploadPanel'
+import { MatchDrawer } from '@/features/files/MatchDrawer'
+import { useAuth } from '@/stores/auth'
+import type { FileItem, PageMeta, Task } from '@/lib/types'
+import ui from '@/components/ui.module.css'
+import styles from './Files.module.css'
+
+type ViewMode = 'flat' | 'class' | 'grade'
+type GradeMode = 'files' | 'classes'
+
+const EXT_OPTIONS = ['', 'pdf', 'docx', 'xls', 'xlsx', 'jpg', 'png', 'zip', 'txt']
+
+export function FilesPage() {
+  const qc = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const [taskId, setTaskId] = useState(params.get('task_id') ?? '')
+  const [view, setView] = useState<ViewMode>((params.get('view') as ViewMode) || 'flat')
+  const [grade, setGrade] = useState('')
+  const [gradeMode, setGradeMode] = useState<GradeMode>('files')
+  const [folder, setFolder] = useState<FileItem | null>(null)
+  const [page, setPage] = useState(1)
+  const [q, setQ] = useState('')
+  const [ext, setExt] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const [preview, setPreview] = useState<FileItem | null>(null)
+  const [clipboard, setClipboard] = useState<{ ids: string[]; count: number } | null>(null)
+  const [folderModal, setFolderModal] = useState(false)
+  const [folderName, setFolderName] = useState('')
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<FileItem | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [moveTarget, setMoveTarget] = useState<FileItem | null>(null)
+  const [moveDest, setMoveDest] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [encryptOpen, setEncryptOpen] = useState(false)
+  const [zipPassword, setZipPassword] = useState('')
+  const [zipTicket, setZipTicket] = useState('')
+  const [captchaKey, setCaptchaKey] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [matchOpen, setMatchOpen] = useState(false)
+
+  const site = useAuth((s) => s.site)
+  const tasksQuery = useQuery({
+    queryKey: ['tasks-lite'],
+    queryFn: () => api<{ items: Task[] }>('/api/tasks?page=1&page_size=100'),
+  })
+  const tasks = tasksQuery.data?.items ?? []
+  const currentTask = useMemo(() => tasks.find((t) => t.id === taskId) ?? null, [tasks, taskId])
+
+  useEffect(() => {
+    if (!taskId && tasks.length > 0) setTaskId(tasks[0].id)
+  }, [tasks, taskId])
+
+  useEffect(() => {
+    const next = new URLSearchParams(params)
+    if (taskId) next.set('task_id', taskId)
+    else next.delete('task_id')
+    next.set('view', view)
+    setParams(next, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId, view])
+
+  const folderId = folder?.id ?? ''
+  const filesQuery = useQuery({
+    queryKey: ['files', taskId, view, grade, gradeMode, folderId, q, ext, page],
+    queryFn: () => {
+      const sp = new URLSearchParams()
+      sp.set('view', view)
+      sp.set('page', String(page))
+      sp.set('page_size', '50')
+      if (taskId) sp.set('task_id', taskId)
+      if (folderId) sp.set('folder_id', folderId)
+      if (grade) sp.set('grade', grade)
+      if (gradeMode) sp.set('mode', gradeMode)
+      if (q) sp.set('q', q)
+      if (ext) sp.set('ext', ext)
+      return api<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }>(`/api/files?${sp.toString()}`)
+    },
+    enabled: Boolean(taskId),
+    placeholderData: (prev) => prev,
+  })
+
+  const foldersQuery = useQuery({
+    queryKey: ['folders', taskId],
+    queryFn: () => api<{ items: FileItem[] }>(`/api/files/folders?task_id=${taskId}`),
+    enabled: Boolean(taskId) && Boolean(moveTarget),
+  })
+
+  const items = filesQuery.data?.items ?? []
+  const total = filesQuery.data?.page?.total ?? 0
+  const allSelected = items.length > 0 && items.every((i) => selected.includes(i.id))
+
+  const resetSelection = () => setSelected([])
+
+  const visibleFiles = items.filter((i) => !i.is_dir)
+
+  const toggleSelect = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['files'] })
+    void qc.invalidateQueries({ queryKey: ['task', taskId] })
+  }
+
+  const downloadSelected = async (ids: string[]) => {
+    if (ids.length === 0) {
+      toast.error('请先选择文件')
+      return
+    }
+    try {
+      if (ids.length === 1) {
+        await downloadFiles(ids, 'single')
+      } else {
+        await downloadFiles(ids, 'zip')
+      }
+      toast.success('下载已开始')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '下载失败')
+    }
+  }
+
+  const doDelete = async () => {
+    setBusy(true)
+    try {
+      const res = await api<{ moved_to_trash: number }>('/api/files/delete', { method: 'POST', body: { ids: selected } })
+      toast.success(`${res.moved_to_trash} 项已移入回收站，可在 14 天内恢复`)
+      setDeleteOpen(false)
+      resetSelection()
+      refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doRename = async () => {
+    if (!renameTarget) return
+    setBusy(true)
+    try {
+      await api(`/api/files/${renameTarget.id}`, { method: 'PATCH', body: { name: renameValue } })
+      toast.success('已重命名')
+      setRenameTarget(null)
+      refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '重命名失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doMove = async () => {
+    if (!moveTarget || !moveDest) return
+    setBusy(true)
+    try {
+      await api(`/api/files/${moveTarget.id}`, { method: 'PATCH', body: { parent_id: moveDest } })
+      toast.success('已移动')
+      setMoveTarget(null)
+      refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '移动失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doPaste = async () => {
+    if (!clipboard) return
+    const targetParent = folder?.id ?? moveRootId(items, foldersQuery.data?.items)
+    if (!targetParent) {
+      toast.error('请先进入任务中的目标文件夹')
+      return
+    }
+    setBusy(true)
+    let ok = 0
+    for (const id of clipboard.ids) {
+      try {
+        await api(`/api/files/${id}/copy`, { method: 'POST', body: { parent_id: targetParent } })
+        ok++
+      } catch {
+        /* 单个失败不阻断其余 */
+      }
+    }
+    setBusy(false)
+    toast.success(`已复制 ${ok} 项`)
+    setClipboard(null)
+    refresh()
+  }
+
+  const doCreateFolder = async () => {
+    if (!folderName.trim() || !taskId) return
+    setBusy(true)
+    try {
+      await api('/api/files/folders', {
+        method: 'POST',
+        body: { task_id: taskId, parent_id: folder?.id ?? '', name: folderName.trim() },
+      })
+      toast.success('文件夹已创建')
+      setFolderModal(false)
+      setFolderName('')
+      refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '创建失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doExportList = async () => {
+    try {
+      const blob = await api<Blob>('/api/files/export-list', {
+        method: 'POST',
+        body: { task_id: taskId, grade, q, ext },
+      })
+      saveBlob(blob, `文件清单_${currentTask?.title ?? '全部'}.xlsx`)
+      toast.success('文件清单已导出')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '导出失败')
+    }
+  }
+
+  const doEncryptedZip = async () => {
+    if (zipPassword.length < 4) {
+      toast.error('解压密码至少 4 位')
+      return
+    }
+    if (!zipTicket) {
+      toast.error('请先完成滑块验证')
+      return
+    }
+    setBusy(true)
+    try {
+      await downloadFiles(selected, 'encrypted_zip', zipPassword, zipTicket)
+      toast.success('加密压缩包已开始下载')
+      setEncryptOpen(false)
+      setZipPassword('')
+      setZipTicket('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '加密打包失败')
+      setCaptchaKey((k) => k + 1)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fileIcon = (item: FileItem) => {
+    if (item.is_dir) return <Folder size={16} strokeWidth={1.6} />
+    const e = (item.ext || '').toLowerCase()
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(e)) return <FileImage size={16} strokeWidth={1.6} />
+    if (['xls', 'xlsx', 'csv'].includes(e)) return <FileSpreadsheet size={16} strokeWidth={1.6} />
+    if (['txt', 'md'].includes(e)) return <FileText size={16} strokeWidth={1.6} />
+    if (e === 'pdf') return <FileText size={16} strokeWidth={1.6} />
+    if (['zip', 'rar', '7z'].includes(e)) return <Package size={16} strokeWidth={1.6} />
+    return <File size={16} strokeWidth={1.6} />
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="文件管理器"
+        subtitle={`${site.school_name} · 物理路径按 任务/班级 落盘，视图切换不移动任何文件 · ${currentTask ? currentTask.title : '全部任务'}`}
+        actions={
+          <>
+            <Button size="sm" variant="secondary" icon={<ScanSearch size={14} />} onClick={() => setMatchOpen(true)}>
+              名单核对
+            </Button>
+            <Button size="sm" variant="secondary" icon={<FolderInput size={14} />} onClick={() => void doExportList()}>
+              导出清单
+            </Button>
+            <Button size="sm" variant="secondary" icon={<FolderPlus size={14} />} onClick={() => setFolderModal(true)} disabled={!taskId}>
+              新建文件夹
+            </Button>
+            <Button size="sm" variant="primary" icon={<UploadCloud size={14} />} onClick={() => setUploadOpen(true)} disabled={!taskId}>
+              上传文件
+            </Button>
+          </>
+        }
+      />
+
+      <div className={styles.toolbar}>
+        <select
+          className={`${ui.input} ${ui.select} ${styles.taskSelect}`}
+          value={taskId}
+          onChange={(e) => {
+            setTaskId(e.target.value)
+            setFolder(null)
+            setGrade('')
+            setPage(1)
+            resetSelection()
+          }}
+        >
+          <option value="">选择任务</option>
+          {tasks.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.title}
+            </option>
+          ))}
+        </select>
+        <Segmented<ViewMode>
+          value={view}
+          onChange={(v) => {
+            setView(v)
+            setFolder(null)
+            setGrade('')
+            setPage(1)
+            resetSelection()
+          }}
+          options={[
+            { value: 'flat', label: '全校扁平' },
+            { value: 'class', label: '班级视图' },
+            { value: 'grade', label: '年级-班级' },
+          ]}
+        />
+        <div className={styles.search}>
+          <Search size={14} className={styles.searchIcon} />
+          <input
+            className={ui.input}
+            placeholder="按文件名 / 上传者 / 学号搜索"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setPage(1)
+            }}
+          />
+        </div>
+        <select
+          className={`${ui.input} ${ui.select}`}
+          style={{ width: 120 }}
+          value={ext}
+          onChange={(e) => {
+            setExt(e.target.value)
+            setPage(1)
+          }}
+        >
+          {EXT_OPTIONS.map((o) => (
+            <option key={o || 'all'} value={o}>
+              {o ? `.${o}` : '全部格式'}
+            </option>
+          ))}
+        </select>
+        <div className={styles.toolbarRight}>
+          <Button size="sm" variant="secondary" icon={<Download size={14} />} onClick={() => void downloadSelected(selected)}>
+            下载 {selected.length > 0 ? `(${selected.length})` : ''}
+          </Button>
+          <Button size="sm" variant="secondary" icon={<Lock size={14} />} disabled={selected.length === 0} onClick={() => setEncryptOpen(true)}>
+            加密打包
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Clipboard size={14} />}
+            disabled={selected.length === 0}
+            onClick={() => {
+              setClipboard({ ids: selected, count: selected.length })
+              toast.info(`已复制 ${selected.length} 项到剪贴板`)
+            }}
+          >
+            复制
+          </Button>
+          {clipboard && (
+            <Button size="sm" variant="secondary" icon={<Clipboard size={14} />} loading={busy} onClick={() => void doPaste()}>
+              粘贴 {clipboard.count}
+            </Button>
+          )}
+          <Button size="sm" variant="danger" icon={<Trash2 size={14} />} disabled={selected.length === 0} onClick={() => setDeleteOpen(true)}>
+            删除
+          </Button>
+        </div>
+      </div>
+
+      {view === 'grade' && (
+        <div className={styles.modeRow}>
+          {grade ? (
+            <>
+              <button className={styles.crumbBtn} onClick={() => { setGrade(''); setFolder(null) }}>
+                <ChevronLeft size={12} style={{ display: 'inline', verticalAlign: -1 }} /> 全部年级
+              </button>
+              <Tabs<GradeMode>
+                value={gradeMode}
+                onChange={(m) => { setGradeMode(m); setFolder(null) }}
+                options={[
+                  { value: 'files', label: '该年级全部文件' },
+                  { value: 'classes', label: '按班级查看' },
+                ]}
+              />
+            </>
+          ) : (
+            <span className={ui.muted} style={{ fontSize: 12 }}>按年级聚合展示，点开年级后可切换查看全部文件或班级文件夹。</span>
+          )}
+        </div>
+      )}
+
+      <div className={styles.crumbs}>
+        <button className={styles.crumbBtn} onClick={() => { setFolder(null); setGrade(''); }}>
+          {currentTask?.title ?? '全部任务'}
+        </button>
+        {grade && (
+          <>
+            <span className={styles.sep}>/</span>
+            <button className={styles.crumbBtn} onClick={() => setFolder(null)}>{grade}</button>
+          </>
+        )}
+        {folder && (
+          <>
+            <span className={styles.sep}>/</span>
+            <span className={styles.crumbCurrent}>{folder.name}</span>
+          </>
+        )}
+      </div>
+
+      {selected.length > 0 && (
+        <div className={styles.selectionBar}>
+          <span>已选择 {selected.length} 项</span>
+          <div className={styles.selectionActions}>
+            <button onClick={() => void downloadSelected(selected)}>打包下载</button>
+            <button onClick={() => setSelected(visibleFiles.map((f) => f.id))}>全选文件</button>
+            <button onClick={resetSelection}>取消选择</button>
+          </div>
+        </div>
+      )}
+
+      {filesQuery.isLoading && (
+        <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>
+      )}
+
+      {!filesQuery.isLoading && items.length === 0 && (
+        <EmptyState
+          icon={<Image size={26} strokeWidth={1.4} />}
+          title={taskId ? '这里还没有文件' : '请先选择任务'}
+          hint={taskId ? '支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。' : '在顶部下拉框选择需要管理的收集任务。'}
+        />
+      )}
+
+      {items.some((i) => i.aggregate) && (
+        <div className={styles.grades}>
+          {items.filter((i) => i.aggregate).map((i) => (
+            <button key={i.id} className={styles.gradeCard} onClick={() => { setGrade(i.grade); setGradeMode('files'); setPage(1) }}>
+              <div className={styles.gradeName}>{i.name}</div>
+              <div className={styles.gradeMeta}>
+                {i.child_count} 个班级 · {i.file_count} 份文件 · {formatBytes(i.size_total)}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {items.some((i) => i.is_dir) && (
+        <div className={styles.folderGrid} style={{ marginBottom: 14 }}>
+          {items.filter((i) => i.is_dir).map((i) => (
+            <button key={i.id} className={styles.folderCard} onClick={() => { setFolder(i); resetSelection() }}>
+              <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
+              <span className={styles.folderMeta}>
+                <span className={styles.folderName}>{i.name}</span>
+                <span className={styles.folderSub}>
+                  {(i.grade || '') + (i.class_name || '')} {i.file_count > 0 ? ` · ${i.file_count} 份` : ''}{i.size_total ? ` · ${formatBytes(i.size_total)}` : ''}
+                </span>
+              </span>
+              <ChevronLeft size={14} style={{ transform: 'rotate(180deg)', color: 'var(--color-text-muted)' }} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visibleFiles.length > 0 && (
+        <>
+          <div className={ui.tableWrap}>
+            <table className={ui.table}>
+              <thead>
+                <tr>
+                  <th style={{ width: 38 }}>
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelected(Array.from(new Set([...selected, ...visibleFiles.map((f) => f.id)])))
+                        else setSelected(selected.filter((id) => !visibleFiles.some((f) => f.id === id)))
+                      }}
+                    />
+                  </th>
+                  <th>文件</th>
+                  <th>班级</th>
+                  <th>上传者</th>
+                  <th>大小</th>
+                  <th>上传时间</th>
+                  <th style={{ textAlign: 'right', width: 130 }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleFiles.map((f) => (
+                  <tr key={f.id}>
+                    <td>
+                      <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleSelect(f.id)} />
+                    </td>
+                    <td>
+                      <div className={styles.nameCell}>
+                        <span className={styles.fileIcon}>{fileIcon(f)}</span>
+                        <span className={styles.nameText}>
+                          <button className={styles.link} onClick={() => setPreview(f)} title={f.name}>
+                            {f.name}
+                          </button>
+                          <span className={styles.subText} title={f.logical_path}>
+                            {f.logical_path || '—'}
+                          </span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className={ui.nowrap} style={{ fontSize: 12 }}>
+                      {(f.grade || '') + (f.class_name || '') || '—'}
+                    </td>
+                    <td className={ui.nowrap} style={{ fontSize: 12 }}>
+                      {f.owner_name || '团委'}
+                      {f.owner_student_no ? <div style={{ fontSize: 10.5, color: 'var(--color-text-muted)' }}>{f.owner_student_no}</div> : null}
+                    </td>
+                    <td className={ui.nowrap} style={{ fontSize: 12 }}>{formatBytes(f.size_bytes)}</td>
+                    <td className={ui.nowrap} style={{ fontSize: 12 }}>{formatDateTime(f.created_at)}</td>
+                    <td>
+                      <div className={styles.actions}>
+                        <IconButton size="sm" label="下载" icon={<Download size={14} />} onClick={() => void downloadSelected([f.id])} />
+                        <IconButton
+                          size="sm"
+                          label="重命名"
+                          icon={<Pencil size={14} />}
+                          onClick={() => {
+                            setRenameTarget(f)
+                            setRenameValue(f.name)
+                          }}
+                        />
+                        <IconButton
+                          size="sm"
+                          label="移动"
+                          icon={<Move size={14} />}
+                          onClick={() => {
+                            setMoveTarget(f)
+                            setMoveDest(f.parent_id ?? '')
+                          }}
+                        />
+                        <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => { setSelected([f.id]); setDeleteOpen(true) }} />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {total > 50 && (
+            <Pagination page={page} pageSize={50} total={total} onChange={setPage} />
+          )}
+        </>
+      )}
+
+      <FilePreview file={preview} onClose={() => setPreview(null)} />
+
+      <MatchDrawer open={matchOpen} onClose={() => setMatchOpen(false)} taskId={taskId} />
+
+      <Modal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        wide
+        title="上传文件"
+        description={folder ? `目标目录：${folder.name}` : '未进入具体文件夹时，团委上传的文件将归入任务公共目录 _committee_custom。'}
+      >
+        {taskId && (
+          <UploadPanel
+            taskId={taskId}
+            folderId={folder?.kind === 'class_folder' || folder ? folder.id : ''}
+            maxBytes={currentTask ? 4096 * 1024 * 1024 : undefined}
+            onUploaded={() => refresh()}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={folderModal}
+        onClose={() => setFolderModal(false)}
+        title="新建文件夹"
+        description={folder ? `在「${folder.name}」下创建` : '在任务根目录下创建'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFolderModal(false)}>取消</Button>
+            <Button variant="primary" loading={busy} onClick={() => void doCreateFolder()}>创建</Button>
+          </>
+        }
+      >
+        <TextField label="文件夹名称" value={folderName} onChange={(e) => setFolderName(e.target.value)} autoFocus placeholder="如：补充材料" />
+      </Modal>
+
+      <Modal
+        open={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        title="重命名"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRenameTarget(null)}>取消</Button>
+            <Button variant="primary" loading={busy} onClick={() => void doRename()}>保存</Button>
+          </>
+        }
+      >
+        <TextField label="新名称" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus />
+        <div className={ui.hint} style={{ marginTop: 8 }}>扩展名将参与安全白名单校验，请勿改为可执行文件后缀。</div>
+      </Modal>
+
+      <Modal
+        open={Boolean(moveTarget)}
+        onClose={() => setMoveTarget(null)}
+        title="移动到"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setMoveTarget(null)}>取消</Button>
+            <Button variant="primary" loading={busy} onClick={() => void doMove()}>确认移动</Button>
+          </>
+        }
+      >
+        <select className={`${ui.input} ${ui.select}`} value={moveDest} onChange={(e) => setMoveDest(e.target.value)}>
+          <option value="">请选择目标文件夹</option>
+          {(foldersQuery.data?.items ?? []).map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.logical_path || f.name}
+            </option>
+          ))}
+        </select>
+        <div className={ui.hint} style={{ marginTop: 8 }}>移动仅更新数据库中的虚拟目录结构与逻辑路径，不改变加密文件的实际落盘位置。</div>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="移入回收站？"
+        description={`所选 ${selected.length} 项将移入回收站，保留 14 天后自动彻底删除；期间可在回收站一键恢复。`}
+        confirmText="移入回收站"
+        danger
+        loading={busy}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={() => void doDelete()}
+      />
+
+      <Modal
+        open={encryptOpen}
+        onClose={() => setEncryptOpen(false)}
+        title="加密打包下载"
+        description="服务端使用 AES-256 加密生成受密码保护的 ZIP（7-Zip / WinRAR / Bandizip 可直接解压），导出流转后可安全外发。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEncryptOpen(false)}>取消</Button>
+            <Button variant="primary" loading={busy} icon={<Lock size={14} />} onClick={() => void doEncryptedZip()}>生成加密压缩包</Button>
+          </>
+        }
+      >
+        <div className={styles.encryptRow}>
+          <PasswordField
+            label="设置解压密码"
+            value={zipPassword}
+            onChange={(e) => setZipPassword(e.target.value)}
+            hint="密码仅用于本次压缩包，不会保存到数据库；请通过安全渠道告知接收人。"
+            autoComplete="new-password"
+          />
+          <div>
+            <div className={ui.label} style={{ marginBottom: 6 }}>滑块安全验证</div>
+            <SliderCaptcha key={captchaKey} resetKey={captchaKey} onTicket={setZipTicket} />
+          </div>
+          <div className={ui.hint}>本次将打包 {selected.length} 个文件。</div>
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+function moveRootId(items: FileItem[], folders?: FileItem[]): string {
+  const root = (folders ?? []).find((f) => f.kind === 'task_root')
+  if (root) return root.id
+  const classFolder = items.find((i) => i.kind === 'class_folder')
+  return classFolder?.id ?? ''
+}

@@ -1,0 +1,65 @@
+@import '../../styles/tokens.css';
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-pill);
+  background: #fff;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  transition: all var(--transition-fast);
+}
+.chip:hover {
+  border-color: #d4d4d8;
+  color: var(--color-text-primary);
+}
+.chipActive {
+  background: var(--color-bg-inverse);
+  border-color: var(--color-bg-inverse);
+  color: #fff;
+}
+.chipActive:hover {
+  color: #fff;
+}
+.scopeBox {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: var(--color-bg-subtle);
+  max-height: 320px;
+  overflow: auto;
+}
+.scopeTitle {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+  margin-bottom: 8px;
+}
+.gradeGroup {
+  margin-bottom: 10px;
+}
+.gradeLabel {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+.accountList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 240px;
+  overflow: auto;
+}

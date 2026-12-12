@@ -1,0 +1,120 @@
+@import '../../styles/tokens.css';
+
+.intro {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.8;
+  margin-bottom: 16px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.step {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  background: var(--color-bg-subtle);
+}
+.stepActive {
+  border-color: var(--color-border-strong);
+  background: #fff;
+}
+.stepIndex {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-bg-inverse);
+  color: #fff;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+}
+.stepMuted {
+  background: #d4d4d8;
+}
+.stepTitle {
+  font-size: 12px;
+  font-weight: 500;
+}
+.stepHint {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+  line-height: 1.6;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.summaryCell {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  text-align: center;
+}
+.summaryValue {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.summaryLabel {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+.list {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  max-height: 260px;
+  overflow: auto;
+}
+.listRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border-default);
+  font-size: 12px;
+}
+.listRow:last-child {
+  border-bottom: none;
+}
+.listSub {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  text-align: right;
+  max-width: 55%;
+}
+.hintBox {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border-default);
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+}
+.fileInput {
+  display: none;
+}

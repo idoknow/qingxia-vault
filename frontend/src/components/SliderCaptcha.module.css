@@ -1,0 +1,116 @@
+.wrap {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  background: var(--color-bg-subtle);
+  user-select: none;
+}
+.stage {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+  aspect-ratio: 340 / 180;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  background: #ececee;
+  touch-action: none;
+}
+.stage img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.piece {
+  position: absolute;
+  width: 16.47%;
+  height: 31.11%;
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(10, 10, 10, 0.28);
+  pointer-events: none;
+}
+.refresh {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: rgba(10, 10, 10, 0.62);
+  color: #fff;
+  z-index: 2;
+}
+.bar {
+  position: relative;
+  max-width: 340px;
+  margin: 10px auto 0;
+  height: 40px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-page);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+.barText {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  letter-spacing: 0.04em;
+}
+.progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(10, 10, 10, 0.06);
+}
+.handle {
+  position: relative;
+  z-index: 1;
+  width: 52px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-right: 1px solid var(--color-border-default);
+  border-radius: 9px;
+  background: var(--color-bg-page);
+  color: var(--color-text-secondary);
+  cursor: grab;
+  transition: background var(--transition-fast);
+}
+.handle:active {
+  cursor: grabbing;
+}
+.handle:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.ok {
+  border-color: var(--color-bg-inverse);
+  background: var(--color-bg-inverse);
+  color: #fff;
+}
+.ok .barText {
+  color: rgba(255, 255, 255, 0.8);
+}
+.error {
+  border-color: rgba(220, 38, 38, 0.5);
+}
+.errorText {
+  color: var(--color-status-danger);
+}
+.hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}

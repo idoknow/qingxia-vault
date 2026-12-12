@@ -1,0 +1,710 @@
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import * as XLSX from 'xlsx'
+import { Download, KeyRound, Pencil, Search, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import { api } from '@/lib/api'
+import { gradeOptions, ROLE_LABEL } from '@/lib/format'
+import { toast } from '@/stores/ui'
+import { Button, IconButton } from '@/components/Button'
+import { PageHeader, Pagination, EmptyState, Pill, Spinner } from '@/components/Common'
+import { Modal } from '@/components/Modal'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Checkbox, SelectField, TextField } from '@/components/Field'
+import { Segmented } from '@/components/Segmented'
+import { useAuth } from '@/stores/auth'
+import type { ClassRow, MatchRosterRow, PageMeta, User } from '@/lib/types'
+import { cx } from '@/lib/cx'
+import ui from '@/components/ui.module.css'
+import styles from './Accounts.module.css'
+
+type RoleFilter = '' | 'secretary' | 'committee'
+
+interface Credential {
+  student_no: string
+  name?: string
+  class_name?: string
+  grade?: string
+  initial_password: string
+  id?: string
+}
+
+export function AccountsPage() {
+  const qc = useQueryClient()
+  const me = useAuth((s) => s.user)
+  const [page, setPage] = useState(1)
+  const [keyword, setKeyword] = useState('')
+  const [role, setRole] = useState<RoleFilter>('')
+  const [grade, setGrade] = useState('')
+  const [status, setStatus] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [editTarget, setEditTarget] = useState<User | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
+  const [resetTarget, setResetTarget] = useState<User | null>(null)
+  const [credentials, setCredentials] = useState<Credential[] | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const query = useQuery({
+    queryKey: ['users', page, keyword, role, grade, status],
+    queryFn: () =>
+      api<{ items: User[]; page: PageMeta }>(
+        `/api/users?page=${page}&page_size=20&keyword=${encodeURIComponent(keyword)}&role=${role}&grade=${encodeURIComponent(grade)}&status=${status}`,
+      ),
+  })
+  const classesQuery = useQuery({ queryKey: ['classes'], queryFn: () => api<{ items: ClassRow[] }>('/api/users/classes') })
+
+  const items = query.data?.items ?? []
+  const total = query.data?.page.total ?? 0
+  const grades = Array.from(new Set((classesQuery.data?.items ?? []).map((c) => c.grade))).sort().reverse()
+
+  const exportCredentials = (list: Credential[], filename: string) => {
+    const ws = XLSX.utils.json_to_sheet(
+      list.map((c) => ({
+        年级: c.grade ?? '',
+        班级: c.class_name ?? '',
+        姓名: c.name ?? '',
+        学号: c.student_no,
+        初始密码: c.initial_password,
+        提示: '首次登录必须修改密码',
+      })),
+    )
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, '初始密码分发清单')
+    XLSX.writeFile(wb, filename)
+  }
+
+  const resetPassword = async () => {
+    if (!resetTarget) return
+    setBusy(true)
+    try {
+      const res = await api<{ initial_password: string }>(`/api/users/${resetTarget.id}/reset-password`, { method: 'POST' })
+      setCredentials([
+        {
+          student_no: resetTarget.student_no,
+          name: resetTarget.name,
+          grade: resetTarget.grade,
+          class_name: resetTarget.class_name,
+          initial_password: res.initial_password,
+          id: resetTarget.id,
+        },
+      ])
+      setResetTarget(null)
+      toast.success('初始密码已重置，该账号下次登录必须改密')
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '重置失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteUser = async () => {
+    if (!deleteTarget) return
+    setBusy(true)
+    try {
+      await api(`/api/users/${deleteTarget.id}`, { method: 'DELETE' })
+      toast.success('账号已删除')
+      setDeleteTarget(null)
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="账号管理"
+        subtitle="团支书账号支持单个创建、班级框架批量生成与表格导入；初始密码仅展示一次，数据库仅保存 Argon2id 哈希"
+        actions={
+          <>
+            <Button size="sm" variant="secondary" icon={<Upload size={14} />} onClick={() => setImportOpen(true)}>
+              表格导入
+            </Button>
+            <Button size="sm" variant="secondary" icon={<Users size={14} />} onClick={() => setBatchOpen(true)}>
+              批量生成班级
+            </Button>
+            <Button size="sm" variant="primary" icon={<UserPlus size={14} />} onClick={() => setCreateOpen(true)}>
+              新建账号
+            </Button>
+          </>
+        }
+      />
+
+      <div className={styles.toolbar}>
+        <div className={styles.search}>
+          <Search size={14} className={styles.searchIcon} />
+          <input
+            className={ui.input}
+            style={{ height: 38 }}
+            placeholder="搜索学号 / 姓名 / 班级"
+            value={keyword}
+            onChange={(e) => { setKeyword(e.target.value); setPage(1) }}
+          />
+        </div>
+        <Segmented<RoleFilter>
+          value={role}
+          onChange={(v) => { setRole(v); setPage(1) }}
+          options={[
+            { value: '', label: '全部角色' },
+            { value: 'secretary', label: '团支书' },
+            { value: 'committee', label: '团委' },
+          ]}
+        />
+        <select className={`${ui.input} ${ui.select} ${styles.selectSmall}`} value={grade} onChange={(e) => { setGrade(e.target.value); setPage(1) }}>
+          <option value="">全部年级</option>
+          {grades.map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+        </select>
+        <select className={`${ui.input} ${ui.select} ${styles.selectSmall}`} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
+          <option value="">全部状态</option>
+          <option value="active">正常</option>
+          <option value="disabled">禁用</option>
+          <option value="banned">封禁</option>
+        </select>
+        <span className={ui.muted} style={{ fontSize: 12 }}>共 {total} 个账号</span>
+      </div>
+
+      {query.isLoading && <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>}
+      {!query.isLoading && items.length === 0 && (
+        <EmptyState icon={<Users size={26} strokeWidth={1.4} />} title="没有符合条件的账号" hint="可通过新建、批量生成或表格导入创建团支书账号。" />
+      )}
+
+      {items.length > 0 && (
+        <>
+          <div className={ui.tableWrap}>
+            <table className={ui.table}>
+              <thead>
+                <tr>
+                  <th>学号</th>
+                  <th>姓名</th>
+                  <th>年级 / 班级</th>
+                  <th>角色</th>
+                  <th>状态</th>
+                  <th>密码状态</th>
+                  <th style={{ textAlign: 'right' }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((u) => (
+                  <tr key={u.id}>
+                    <td className={ui.mono}>{u.student_no}</td>
+                    <td>{u.name || '—'}</td>
+                    <td>{u.role === 'secretary' ? `${u.grade}${u.class_name}` : '—'}</td>
+                    <td><Pill tone={u.role === 'super_admin' ? 'dark' : 'default'}>{ROLE_LABEL[u.role]}</Pill></td>
+                    <td>
+                      <Pill tone={u.status === 'active' ? 'default' : 'danger'}>
+                        {u.status === 'active' ? '正常' : u.status === 'disabled' ? '禁用' : '封禁'}
+                      </Pill>
+                    </td>
+                    <td>
+                      <span style={{ fontSize: 11.5, color: u.must_change_password ? 'var(--color-status-warning)' : 'var(--color-text-muted)' }}>
+                        {u.must_change_password ? '待首次改密' : '已设置强密码'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className={styles.rowActions}>
+                        <IconButton size="sm" label="编辑" icon={<Pencil size={14} />} onClick={() => setEditTarget(u)} />
+                        <IconButton size="sm" label="重置密码" icon={<KeyRound size={14} />} onClick={() => setResetTarget(u)} />
+                        {u.role !== 'super_admin' && (
+                          <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => setDeleteTarget(u)} />
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {total > 20 && <Pagination page={page} pageSize={20} total={total} onChange={setPage} />}
+        </>
+      )}
+
+      <CreateUserModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        allowCommittee={me?.role === 'super_admin'}
+        grades={grades}
+        onCreated={(list) => {
+          setCredentials(list)
+          setCreateOpen(false)
+          void qc.invalidateQueries({ queryKey: ['users'] })
+        }}
+      />
+
+      <BatchModal
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        grades={grades}
+        onCreated={(list) => {
+          setCredentials(list)
+          setBatchOpen(false)
+          void qc.invalidateQueries({ queryKey: ['users'] })
+        }}
+      />
+
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onCreated={(list) => {
+          setCredentials(list)
+          setImportOpen(false)
+          void qc.invalidateQueries({ queryKey: ['users'] })
+          void qc.invalidateQueries({ queryKey: ['classes'] })
+        }}
+      />
+
+      <EditUserModal
+        user={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => {
+          setEditTarget(null)
+          void qc.invalidateQueries({ queryKey: ['users'] })
+        }}
+      />
+
+      <Modal
+        open={Boolean(credentials)}
+        onClose={() => setCredentials(null)}
+        wide
+        title="初始密码分发清单"
+        description="密码仅本次显示，请立即导出并通过安全渠道分发。关闭后将无法再次查看明文。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCredentials(null)}>关闭</Button>
+            <Button
+              variant="primary"
+              icon={<Download size={14} />}
+              onClick={() => exportCredentials(credentials ?? [], `青匣_初始密码_${new Date().toISOString().slice(0, 10)}.xlsx`)}
+            >
+              导出 Excel
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.hintBox} style={{ marginBottom: 12 }}>
+          数据库仅保存 Argon2id 哈希，系统无法找回这些密码。若清单遗失，请对相应账号执行“重置密码”。
+        </div>
+        <div className={ui.tableWrap}>
+          <table className={ui.table}>
+            <thead>
+              <tr>
+                <th>学号</th>
+                <th>姓名</th>
+                <th>班级</th>
+                <th>初始密码</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(credentials ?? []).map((c) => (
+                <tr key={c.student_no + c.initial_password}>
+                  <td className={ui.mono}>{c.student_no}</td>
+                  <td>{c.name || '—'}</td>
+                  <td>{(c.grade ?? '') + (c.class_name ?? '') || '—'}</td>
+                  <td><span className={styles.credential}>{c.initial_password}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        title="重置初始密码？"
+        description={
+          <>
+            将为 <strong>{resetTarget?.name}（{resetTarget?.student_no}）</strong> 生成新的随机初始密码，并把状态重置为“首次登录必须改密”。原密码立即失效。
+          </>
+        }
+        confirmText="重置密码"
+        loading={busy}
+        onCancel={() => setResetTarget(null)}
+        onConfirm={() => void resetPassword()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除账号？"
+        description={
+          <>
+            将删除 <strong>{deleteTarget?.name}（{deleteTarget?.student_no}）</strong> 的账号。该账号在任务中的提交记录会一并移除，已上传文件保留但上传者信息置空。
+          </>
+        }
+        confirmText="删除账号"
+        requireText="删除账号"
+        loading={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void deleteUser()}
+      />
+    </>
+  )
+}
+
+function CreateUserModal({
+  open,
+  onClose,
+  onCreated,
+  allowCommittee,
+  grades,
+}: {
+  open: boolean
+  onClose: () => void
+  onCreated: (list: Credential[]) => void
+  allowCommittee: boolean
+  grades: string[]
+}) {
+  const [studentNo, setStudentNo] = useState('')
+  const [name, setName] = useState('')
+  const [grade, setGrade] = useState(grades[0] ?? gradeOptions()[1])
+  const [className, setClassName] = useState('')
+  const [role, setRole] = useState<'secretary' | 'committee'>('secretary')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async () => {
+    setError('')
+    setBusy(true)
+    try {
+      const res = await api<{ user: User; initial_password: string }>('/api/users', {
+        method: 'POST',
+        body: { student_no: studentNo, name, grade, class_name: className, role },
+      })
+      onCreated([{ ...res.user, initial_password: res.initial_password }])
+      toast.success('账号已创建')
+      setStudentNo('')
+      setName('')
+      setClassName('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '创建失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="新建账号"
+      description="初始密码将在创建后一次性展示，支持导出 Excel 分发清单。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>创建并生成密码</Button>
+        </>
+      }
+    >
+      <div className={ui.vstack}>
+        <div className={ui.grid2}>
+          <TextField label="学号" required value={studentNo} onChange={(e) => setStudentNo(e.target.value)} placeholder="唯一登录凭证" />
+          <TextField label="姓名" value={name} onChange={(e) => setName(e.target.value)} />
+          <TextField label="年级" required value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="2026级" hint="必须为“入学年份+级”格式" />
+          <TextField label="班级" required value={className} onChange={(e) => setClassName(e.target.value)} placeholder="如 3班" />
+        </div>
+        <SelectField label="角色" value={role} onChange={(e) => setRole(e.target.value as 'secretary' | 'committee')}>
+          <option value="secretary">团支书</option>
+          {allowCommittee && <option value="committee">团委</option>}
+        </SelectField>
+        {error && <div className={ui.error}>{error}</div>}
+      </div>
+    </Modal>
+  )
+}
+
+function BatchModal({ open, onClose, onCreated, grades }: { open: boolean; onClose: () => void; onCreated: (list: Credential[]) => void; grades: string[] }) {
+  const [grade, setGrade] = useState(grades[0] ?? gradeOptions()[1])
+  const [from, setFrom] = useState(1)
+  const [to, setTo] = useState(20)
+  const [prefix, setPrefix] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async () => {
+    setError('')
+    setBusy(true)
+    try {
+      const res = await api<{ items: { student_no: string; class_name: string; initial_password: string; id: string }[]; count: number }>('/api/users/batch', {
+        method: 'POST',
+        body: { grade, class_from: from, class_to: to, name_prefix: prefix },
+      })
+      if (res.count === 0) {
+        setError('所选班级均已存在团支书账号，未创建新账号')
+        return
+      }
+      onCreated(res.items.map((i) => ({ ...i, grade, name: prefix || '信息待补全' })))
+      toast.success(`已生成 ${res.count} 个班级账号`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '批量创建失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="批量生成班级账号"
+      description="按“年级 + 班级区间”一键生成班级账号框架，学号自动生成，姓名标记为“信息待补全”，可后续在账号列表补充。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>批量生成</Button>
+        </>
+      }
+    >
+      <div className={ui.vstack}>
+        <div className={ui.grid2}>
+          <TextField label="年级" required value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="2026级" />
+          <TextField label="姓名占位" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="信息待补全" />
+          <TextField label="起始班级号" type="number" value={from} onChange={(e) => setFrom(Number(e.target.value))} />
+          <TextField label="结束班级号" type="number" value={to} onChange={(e) => setTo(Number(e.target.value))} />
+        </div>
+        <div className={styles.hintBox}>
+          将为 {grade} {from}班 ~ {to}班 生成 <strong>{Math.max(0, to - from + 1)}</strong> 个团支书账号，每个账号附带独立随机初始密码。
+          已存在团支书的班级会自动跳过。
+        </div>
+        {error && <div className={ui.error}>{error}</div>}
+      </div>
+    </Modal>
+  )
+}
+
+function ImportModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (list: Credential[]) => void }) {
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const [rows, setRows] = useState<MatchRosterRow[]>([])
+  const [defaultGrade, setDefaultGrade] = useState('')
+  const [allowIncomplete, setAllowIncomplete] = useState(true)
+  const [fileName, setFileName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const preview = async (file: File) => {
+    setError('')
+    setBusy(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await api<{ rows: MatchRosterRow[]; missing_count: number }>('/api/users/import/preview', { method: 'POST', formData: fd })
+      setRows(res.rows)
+      setFileName(file.name)
+      if (res.missing_count > 0) {
+        toast.info(`检测到 ${res.missing_count} 行信息缺失，已高亮标记，可直接在表格中补充`)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '解析失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const commit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const res = await api<{ items: Credential[]; count: number; failed: { row: string; error: string }[] }>('/api/users/import/commit', {
+        method: 'POST',
+        body: { rows, allow_incomplete: allowIncomplete, default_grade: defaultGrade },
+      })
+      if (res.count === 0) {
+        setError('没有成功创建任何账号，请检查学号是否重复或字段格式')
+        return
+      }
+      onCreated(res.items)
+      toast.success(`成功创建 ${res.count} 个账号${res.failed.length ? `，${res.failed.length} 行失败` : ''}`)
+      setRows([])
+      setFileName('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '导入失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const updateRow = (index: number, key: keyof MatchRosterRow, value: string) => {
+    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, [key]: value, missing: r.missing?.filter((m) => m !== key) } : r)))
+  }
+
+  const missingCount = rows.filter((r) => (r.missing?.length ?? 0) > 0).length
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide
+      title="表格导入团支书账号"
+      description="支持 .xlsx / .csv，自动识别表头（学号、姓名、年级、班级）；缺漏字段会在预览表高亮，可直接补充或勾选“信息待补全”先行建号。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button variant="primary" loading={busy} disabled={rows.length === 0} onClick={() => void commit()}>
+            确认生成 {rows.length > 0 ? `(${rows.length})` : ''}
+          </Button>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) void preview(f)
+            e.target.value = ''
+          }}
+        />
+        <Button size="sm" variant="secondary" icon={<Upload size={14} />} onClick={() => fileRef.current?.click()}>
+          选择表格
+        </Button>
+        <span style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>{fileName || '尚未选择文件'}</span>
+        {rows.length > 0 && <Pill tone="warn">{missingCount} 行缺漏</Pill>}
+      </div>
+
+      {rows.length > 0 && (
+        <>
+          <div className={styles.importSummary}>
+            <span>共 {rows.length} 行</span>
+            <span className={missingCount ? styles.warn : undefined}>缺漏 {missingCount} 行</span>
+            <span>重复学号 {rows.filter((r) => r.duplicate).length} 行</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
+            <TextField
+              label="缺失年级一键填充"
+              value={defaultGrade}
+              onChange={(e) => setDefaultGrade(e.target.value)}
+              placeholder="2026级"
+              style={{ width: 200 }}
+            />
+            <Checkbox label="信息不全时先行建号（标记待补全）" checked={allowIncomplete} onChange={setAllowIncomplete} />
+          </div>
+          <div className={styles.importTable}>
+            <div className={cx(styles.importRow, styles.importHead)}>
+              <span>#</span>
+              <span>学号</span>
+              <span>姓名</span>
+              <span>年级</span>
+              <span>班级</span>
+              <span>提示</span>
+            </div>
+            {rows.map((r, i) => (
+              <div className={styles.importRow} key={i}>
+                <span className={styles.rowIndex}>{i + 1}</span>
+                <input
+                  className={cx(styles.cell, r.missing?.includes('student_no') && styles.cellMissing)}
+                  value={r.student_no}
+                  onChange={(e) => updateRow(i, 'student_no', e.target.value)}
+                  placeholder="学号"
+                />
+                <input
+                  className={cx(styles.cell, r.missing?.includes('name') && styles.cellMissing)}
+                  value={r.name}
+                  onChange={(e) => updateRow(i, 'name', e.target.value)}
+                  placeholder="姓名"
+                />
+                <input
+                  className={cx(styles.cell, r.missing?.includes('grade') && styles.cellMissing)}
+                  value={r.grade}
+                  onChange={(e) => updateRow(i, 'grade', e.target.value)}
+                  placeholder="2026级"
+                />
+                <input
+                  className={cx(styles.cell, r.missing?.includes('class_name') && styles.cellMissing)}
+                  value={r.class_name}
+                  onChange={(e) => updateRow(i, 'class_name', e.target.value)}
+                  placeholder="3班"
+                />
+                <span style={{ fontSize: 11, color: r.duplicate || r.error ? 'var(--color-status-danger)' : 'var(--color-text-muted)' }}>
+                  {r.error || (r.duplicate ? '学号重复' : r.missing?.length ? '信息待补全' : '就绪')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {rows.length === 0 && (
+        <div className={styles.hintBox}>
+          表格建议首行为表头，列名包含“学号”“姓名”“年级”“班级”。若无表头，系统按此顺序解析。单次最多导入 1000 行。
+        </div>
+      )}
+      {error && <div className={ui.error} style={{ marginTop: 10 }}>{error}</div>}
+      {busy && rows.length === 0 && <div style={{ padding: 24, display: 'grid', placeItems: 'center' }}><Spinner /></div>}
+    </Modal>
+  )
+}
+
+function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(user?.name ?? '')
+  const [studentNo, setStudentNo] = useState(user?.student_no ?? '')
+  const [grade, setGrade] = useState(user?.grade ?? '')
+  const [className, setClassName] = useState(user?.class_name ?? '')
+  const [status, setStatus] = useState(user?.status ?? 'active')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [loadedId, setLoadedId] = useState('')
+
+  if (user && loadedId !== user.id) {
+    setLoadedId(user.id)
+    setName(user.name)
+    setStudentNo(user.student_no)
+    setGrade(user.grade)
+    setClassName(user.class_name)
+    setStatus(user.status)
+    setError('')
+  }
+
+  const submit = async () => {
+    if (!user) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/api/users/${user.id}`, {
+        method: 'PATCH',
+        body: { name, student_no: studentNo, grade, class_name: className, status },
+      })
+      toast.success('账号已更新')
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={Boolean(user)}
+      onClose={onClose}
+      title="编辑账号"
+      description="修改学号会影响该账号的登录凭证；年级必须为 XXXX级 格式。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>保存</Button>
+        </>
+      }
+    >
+      <div className={ui.vstack}>
+        <div className={ui.grid2}>
+          <TextField label="学号" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} />
+          <TextField label="姓名" value={name} onChange={(e) => setName(e.target.value)} />
+          <TextField label="年级" value={grade} onChange={(e) => setGrade(e.target.value)} />
+          <TextField label="班级" value={className} onChange={(e) => setClassName(e.target.value)} />
+        </div>
+        <SelectField label="状态" value={status} onChange={(e) => setStatus(e.target.value as User['status'])}>
+          <option value="active">正常</option>
+          <option value="disabled">禁用</option>
+          <option value="banned">封禁</option>
+        </SelectField>
+        {error && <div className={ui.error}>{error}</div>}
+      </div>
+    </Modal>
+  )
+}

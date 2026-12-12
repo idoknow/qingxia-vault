@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS traffic_daily;
+DROP TABLE IF EXISTS upload_sessions;
+DROP TABLE IF EXISTS site_settings;
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS match_rules;
+DROP TABLE IF EXISTS file_nodes;
+DROP TABLE IF EXISTS task_submissions;
+DROP TABLE IF EXISTS tasks;
+DROP TABLE IF EXISTS users;
