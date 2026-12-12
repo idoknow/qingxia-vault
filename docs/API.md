@@ -27,7 +27,7 @@
 | POST | `/api/users/batch` | `{grade,class_from,class_to,name_prefix}` 生成班级账号框架 |
 | POST | `/api/users/import/preview` | 上传 xlsx/csv 预览，返回缺漏高亮行 |
 | POST | `/api/users/import/commit` | `{rows,allow_incomplete,default_grade}` 正式建号 |
-| PATCH | `/api/users/:id` | 改学号/姓名/年级/班级/状态 |
+| PATCH | `/api/users/:id` | 改学号/姓名/年级/班级/状态/身份（超管可设团委，超管身份不可改） |
 | POST | `/api/users/:id/reset-password` | 重置随机初始密码并置强制改密 |
 | DELETE | `/api/users/:id` | 删除账号（超管不可删） |
 | GET | `/api/users/classes` | 团支书年级-班级聚合，用于任务范围选择 |

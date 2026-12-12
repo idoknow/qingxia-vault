@@ -69,7 +69,14 @@ export function AuditPage() {
         subtitle={`日志默认保留 ${query.data?.retention_days ?? 7} 天，每日凌晨自动清理；仅超级管理员可清空日志`}
         actions={
           me?.role === 'super_admin' ? (
-            <Button size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={() => setClearOpen(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              title="清空日志"
+              style={{ flex: '0 0 auto' }}
+              icon={<Trash2 size={13} />}
+              onClick={() => setClearOpen(true)}
+            >
               清空日志
             </Button>
           ) : null

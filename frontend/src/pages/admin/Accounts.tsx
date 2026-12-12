@@ -307,6 +307,7 @@ export function AccountsPage() {
 
       <EditUserModal
         user={editTarget}
+        allowCommittee={me?.role === 'super_admin'}
         onClose={() => setEditTarget(null)}
         onSaved={() => {
           setEditTarget(null)
@@ -699,12 +700,25 @@ function ImportModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
   )
 }
 
-function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose: () => void; onSaved: () => void }) {
+function EditUserModal({
+  user,
+  onClose,
+  onSaved,
+  allowCommittee,
+}: {
+  user: User | null
+  onClose: () => void
+  onSaved: () => void
+  allowCommittee: boolean
+}) {
   const [name, setName] = useState(user?.name ?? '')
   const [studentNo, setStudentNo] = useState(user?.student_no ?? '')
   const [grade, setGrade] = useState(user?.grade ?? '')
   const [className, setClassName] = useState(user?.class_name ?? '')
   const [status, setStatus] = useState(user?.status ?? 'active')
+  const [role, setRole] = useState<'secretary' | 'committee' | 'super_admin'>(
+    (user?.role as 'secretary' | 'committee' | 'super_admin' | undefined) ?? 'secretary',
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedId, setLoadedId] = useState('')
@@ -716,6 +730,7 @@ function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose:
     setGrade(user.grade)
     setClassName(user.class_name)
     setStatus(user.status)
+    setRole(user.role)
     setError('')
   }
 
@@ -726,7 +741,14 @@ function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose:
     try {
       await api(`/api/users/${user.id}`, {
         method: 'PATCH',
-        body: { name, student_no: studentNo, grade, class_name: className, status },
+        body: {
+          name,
+          student_no: studentNo,
+          grade,
+          class_name: className,
+          status,
+          ...(user.role !== 'super_admin' ? { role } : {}),
+        },
       })
       toast.success('账号已更新')
       onSaved()
@@ -767,6 +789,17 @@ function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose:
             { value: 'banned', label: '封禁' },
           ]}
         />
+        {user?.role !== 'super_admin' && (
+          <SelectField
+            label="身份"
+            value={role}
+            onChange={(v) => setRole(v as 'secretary' | 'committee')}
+            options={[
+              { value: 'secretary', label: '团支书' },
+              ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
+            ]}
+          />
+        )}
         {error && <div className={ui.error}>{error}</div>}
       </div>
     </Modal>

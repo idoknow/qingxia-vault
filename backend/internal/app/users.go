@@ -363,6 +363,7 @@ type updateUserReq struct {
 	Grade     *string `json:"grade"`
 	ClassName *string `json:"class_name"`
 	Status    *string `json:"status"`
+	Role      *string `json:"role"`
 }
 
 func (a *App) updateUser(c *gin.Context) {
@@ -435,6 +436,24 @@ func (a *App) updateUser(c *gin.Context) {
 		}
 		before["status"] = target.Status
 		updates["status"] = *req.Status
+	}
+	if req.Role != nil {
+		if target.Role == model.RoleSuperAdmin {
+			response.Fail(c, http.StatusForbidden, "FORBIDDEN", "不能修改超级管理员身份")
+			return
+		}
+		switch *req.Role {
+		case model.RoleSecretary, model.RoleCommittee:
+		default:
+			response.BadRequest(c, "身份不合法")
+			return
+		}
+		if *req.Role == model.RoleCommittee && actor.Role != model.RoleSuperAdmin {
+			response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅超级管理员可设置为团委身份")
+			return
+		}
+		before["role"] = target.Role
+		updates["role"] = *req.Role
 	}
 	if err := a.DB.Model(&model.User{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		response.ServerError(c, "更新账号失败")

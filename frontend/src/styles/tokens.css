@@ -24,7 +24,7 @@
   --color-status-warning: #d97706;
 
   /* 字体与排版 */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-sans: 'Nunito', 'Noto Sans SC Local', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Segoe UI', sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
 
   --text-xs: 12px;
