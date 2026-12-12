@@ -76,8 +76,8 @@ func (a *App) uploadInit(c *gin.Context) {
 	// 秒传：同任务内已存在相同摘要的物理文件时直接建立元数据引用。
 	if sha != "" {
 		var existing model.FileNode
-		if err := a.DB.Where("task_id = ? AND sha256 = ? AND size_bytes = ? AND is_dir = false AND is_deleted = false",
-			task.ID, sha, req.Size).First(&existing).Error; err == nil {
+		if res := a.DB.Where("task_id = ? AND sha256 = ? AND size_bytes = ? AND is_dir = false AND is_deleted = false",
+			task.ID, sha, req.Size).Limit(1).Find(&existing); res.Error == nil && res.RowsAffected > 0 {
 			node, err := a.createInstantNode(task, u, folder, &existing, name)
 			if err != nil {
 				response.ServerError(c, "秒传失败")
@@ -95,8 +95,8 @@ func (a *App) uploadInit(c *gin.Context) {
 
 	// 断点续传：复用同一用户对同一文件的未完成会话。
 	var session model.UploadSession
-	if err := a.DB.Where(`user_id = ? AND task_id = ? AND file_name = ? AND size_bytes = ? AND sha256 = ? AND status = ?`,
-		u.ID, task.ID, name, req.Size, sha, uploadStatusPending).Order("created_at DESC").First(&session).Error; err == nil {
+	if res := a.DB.Where(`user_id = ? AND task_id = ? AND file_name = ? AND size_bytes = ? AND sha256 = ? AND status = ?`,
+		u.ID, task.ID, name, req.Size, sha, uploadStatusPending).Order("created_at DESC").Limit(1).Find(&session); res.Error == nil && res.RowsAffected > 0 {
 		uploaded := a.chunkIndexes(session.ID)
 		key, _ := a.RDB.Get(c.Request.Context(), "uplk:"+session.ID).Result()
 		response.OK(c, gin.H{
@@ -507,7 +507,12 @@ func (a *App) uploadComplete(c *gin.Context) {
 		response.ServerError(c, "文件校验失败")
 		return
 	}
-	scanErr := a.Clam.Scan(io.TeeReader(reader, hasher))
+	var scanErr error
+	if a.Clam != nil && a.Clam.Enabled {
+		scanErr = a.Clam.Scan(io.TeeReader(reader, hasher))
+	} else {
+		_, scanErr = io.Copy(hasher, reader)
+	}
 	reader.Close()
 	if scanErr != nil {
 		a.Store.Remove(blobPath)

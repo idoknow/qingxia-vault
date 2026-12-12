@@ -1,5 +1,5 @@
 SHELL := /bin/sh
-.PHONY: help install dev-backend dev-frontend build test lint kek up down logs psql fmt
+.PHONY: help install dev-backend dev-frontend build test test-integration lint kek up down logs psql fmt
 
 help:
 	@echo "青匣 QingXia 常用命令："
@@ -9,6 +9,8 @@ help:
 	@echo "  make build          构建前端产物并编译后端二进制"
 	@echo "  make kek            生成 KEK 密钥文件"
 	@echo "  make up / down      Docker Compose 启动/停止整套服务"
+	@echo "  make test           后端单元测试"
+	@echo "  make test-integration 端到端集成测试（内嵌 PostgreSQL + miniredis）"
 	@echo "  make fmt            gofmt 格式化"
 
 install:
@@ -23,6 +25,12 @@ dev-frontend:
 build:
 	cd frontend && npm run build
 	cd backend && go build -trimpath -o bin/qingxia ./cmd/server
+
+test:
+	cd backend && go test ./...
+
+test-integration:
+	cd backend && go test -tags integration ./internal/app -run TestEndToEndFlow -v
 
 fmt:
 	cd backend && gofmt -w .

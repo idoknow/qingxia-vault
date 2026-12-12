@@ -142,8 +142,6 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/files/delete", a.deleteFiles)
 	admin.POST("/files/restore", a.restoreFiles)
 	admin.POST("/files/purge", a.purgeFiles)
-	admin.GET("/files/:id/preview", a.previewFile)
-	admin.POST("/files/download-token", a.createDownloadToken)
 	admin.POST("/files/export-list", a.exportFileList)
 
 	// ---- 名单匹配 ----
@@ -169,6 +167,10 @@ func (a *App) buildRouter() *gin.Engine {
 	secretary.GET("/my/tasks/:id/files", a.myFiles)
 	secretary.POST("/my/tasks/:id/complete", a.completeTask)
 	secretary.POST("/my/tasks/:id/reopen-request", a.requestReopen)
+
+	// ---- 预览与下载令牌（三种角色均可，服务端按文件归属收敛权限）----
+	guard.GET("/files/:id/preview", a.previewFile)
+	guard.POST("/files/download-token", a.createDownloadToken)
 
 	// ---- 上传（三种角色均可，服务端按角色收敛权限）----
 	upl := guard.Group("")

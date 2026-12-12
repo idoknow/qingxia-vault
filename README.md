@@ -178,10 +178,14 @@ make psql       # 进入数据库容器
 
 ```bash
 cd backend && go test ./...
+cd backend && go test -tags integration ./internal/app -run TestEndToEndFlow -v
 cd frontend && npm run typecheck && npm run build
 ```
 
-已覆盖：密码策略、扩展名与魔数校验、滑块轨迹判定、加密容器往返与错误密钥失败、路径洗白、Gin 静态/参数路由并存。
+已覆盖：
+
+- **单元测试**：密码策略、扩展名与魔数校验、滑块轨迹判定、加密容器往返与错误密钥失败、路径洗白、Gin 静态/参数路由并存
+- **端到端集成测试**（内嵌 PostgreSQL 16 + miniredis，自动下载测试二进制）：引导超管 → 登录 → 创建团支书 → 发布任务（年级/班级两种范围）→ 分片加密上传 → SHA-256 复核入库 → 三视图查询 → 下载令牌与字节级校验 → 一次性令牌 410 → 回收站/恢复 → 完成确认 → Excel 导出 → 数据总览 → 名单匹配 → AES-256 加密 ZIP 解包校验
 
 ---
 

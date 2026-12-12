@@ -461,7 +461,7 @@ func (a *App) submissionRows(taskID string) ([]submissionRow, error) {
 	err := a.DB.Table("task_submissions ts").
 		Select(`ts.user_id, u.student_no, u.name, ts.grade, ts.class_name, ts.is_completed,
 		        ts.completed_at, ts.file_count, ts.last_upload_at,
-		        COALESCE((SELECT f.id FROM file_nodes f WHERE f.task_id = ts.task_id AND f.owner_user_id = ts.user_id
+		        COALESCE((SELECT f.id::text FROM file_nodes f WHERE f.task_id = ts.task_id AND f.owner_user_id = ts.user_id
 		                  AND f.kind = 'class_folder' AND f.is_deleted = false LIMIT 1), '') AS folder_id`).
 		Joins("JOIN users u ON u.id = ts.user_id").
 		Where("ts.task_id = ?", taskID).
