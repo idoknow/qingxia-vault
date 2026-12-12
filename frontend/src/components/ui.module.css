@@ -694,3 +694,81 @@
     opacity: 0.4;
   }
 }
+
+/* ===== 移动端（≤640px）适配：弹层、卡片、页面头、表单与表格 ===== */
+@media (max-width: 640px) {
+  /* 弹层贴边，留出安全区 */
+  .overlay {
+    padding: 12px;
+    padding-bottom: calc(12px + var(--safe-bottom, 0px));
+  }
+  .modal {
+    width: 100%;
+    max-height: 86vh;
+    border-radius: var(--radius-md);
+  }
+  .drawer {
+    width: 100vw;
+    border-radius: 0;
+  }
+  .card {
+    padding: 14px;
+    border-radius: var(--radius-md);
+  }
+  .cardHeader {
+    margin-bottom: 12px;
+  }
+
+  /* 页面标题区：标题独占一行，操作按钮平铺 */
+  .pageHeader {
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .pageTitle {
+    font-size: 18px;
+  }
+  .pageSubtitle {
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .pageActions {
+    width: 100%;
+    gap: 6px;
+  }
+  .pageActions > * {
+    flex: 1 1 auto;
+  }
+
+  /* 表格更紧凑，横向滚动仍由 .tableWrap 承担 */
+  .table {
+    font-size: 12.5px;
+  }
+  .table th {
+    padding: 9px 10px;
+  }
+  .table td {
+    padding: 10px;
+  }
+
+  .pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .empty {
+    padding: 36px 16px;
+  }
+
+  /* 触控目标 ≥42px；输入框 16px 防止 iOS 聚焦时自动放大 */
+  .btn {
+    height: 42px;
+  }
+  .sm {
+    height: 36px;
+  }
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+}

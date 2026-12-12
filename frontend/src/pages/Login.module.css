@@ -162,3 +162,39 @@
     transform: translateY(14px) scale(0.99);
   }
 }
+
+/* ===== 手机（≤640px）===== */
+@media (max-width: 640px) {
+  .page {
+    padding: 20px 14px calc(20px + var(--safe-bottom, 0px));
+    place-items: start center;
+  }
+  .card {
+    padding: 20px;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 1px 0 rgba(10, 10, 10, 0.02), 0 10px 30px rgba(10, 10, 10, 0.05);
+  }
+  .brand {
+    margin-bottom: 18px;
+    gap: 10px;
+  }
+  .mark {
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+  }
+  .headline {
+    font-size: 22px;
+  }
+  .sub {
+    font-size: var(--text-xs);
+    margin-bottom: 16px;
+    line-height: 1.6;
+  }
+  .form {
+    gap: 12px;
+  }
+  .footer {
+    margin-top: 18px;
+  }
+}

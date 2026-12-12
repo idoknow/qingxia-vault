@@ -4,12 +4,15 @@
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
   min-height: 100vh;
+  /* 移动端浏览器地址栏收起/展开时 100vh 会跳，dvh 更稳（不支持则回落到上面的 vh） */
+  min-height: 100dvh;
   background: var(--color-bg-page);
 }
 .sidebar {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   border-right: 1px solid var(--color-border-default);
   background: var(--color-bg-page);
   display: flex;
@@ -237,4 +240,90 @@
   border-radius: var(--radius-xs);
   background: #fff;
   color: var(--color-text-secondary);
+}
+
+/* 移动端导航遮罩与动画 */
+.navBackdrop {
+  position: fixed;
+  inset: 52px 0 0 0;
+  background: rgba(10, 10, 10, 0.26);
+  backdrop-filter: blur(2px);
+  z-index: 18;
+  animation: navFade 160ms ease both;
+}
+@keyframes navFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes navDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ===== 手机（≤640px）===== */
+@media (max-width: 640px) {
+  .topbar {
+    height: 56px;
+    padding: 0 12px;
+  }
+  .menuBtn,
+  .logout {
+    width: 38px;
+    height: 38px;
+  }
+  .navBackdrop {
+    top: 56px;
+  }
+  .mobileNav {
+    top: 56px;
+    padding: 8px 10px 12px;
+    animation: navDrop 160ms ease both;
+  }
+  .navItem {
+    height: 44px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  .content {
+    padding: 16px 12px calc(36px + var(--safe-bottom, 0px));
+  }
+}
+
+/* 顶部栏文案：窄屏隐藏倒计时，校名省略 */
+.topbarName {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbarTip {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .topbarTip {
+    display: none;
+  }
+}
+
+/* 原来 tsx 里引用了未定义的 hstack（该样式在 ui.module.css），这里补上 */
+.hstack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }

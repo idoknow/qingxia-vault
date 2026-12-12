@@ -59,6 +59,20 @@ export function AdminLayout() {
     }
   }, [expiresAt, clear, navigate])
 
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNavOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prev
+    }
+  }, [navOpen])
+
   const logout = async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' })
@@ -127,15 +141,18 @@ export function AdminLayout() {
             <button className={styles.menuBtn} style={{ display: 'grid' }} onClick={() => setNavOpen((v) => !v)} aria-label="菜单">
               <Menu size={16} />
             </button>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{site.school_name}</span>
+            <span className={styles.topbarName}>{site.school_name}</span>
           </div>
           <div className={styles.hstack}>
-            <span style={{ fontSize: 11, color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>{tip}</span>
+            <span className={styles.topbarTip}>{tip}</span>
             <button className={styles.logout} onClick={() => void logout()} aria-label="退出登录">
               <LogOut size={14} />
             </button>
           </div>
         </div>
+        {navOpen && (
+          <div className={styles.navBackdrop} onClick={() => setNavOpen(false)} aria-hidden="true" />
+        )}
         <div className={cx(styles.mobileNav, navOpen && styles.mobileNavOpen)}>{navLinks(true)}</div>
         <main className={styles.content}>
           <Outlet />

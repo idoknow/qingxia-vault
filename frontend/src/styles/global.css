@@ -1,5 +1,11 @@
 @import './tokens.css';
 
+:root {
+  /* 刘海屏 / 手势条安全区，移动端固定元素与页面底边距会用到 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 *,
 *::before,
 *::after {
@@ -12,6 +18,12 @@ body,
   height: 100%;
 }
 
+html {
+  /* 阻止 iOS 横竖屏切换时自动放大字号 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -21,6 +33,15 @@ body {
   background: var(--color-bg-page);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* 移动端点击不出现灰色高亮块 */
+  -webkit-tap-highlight-color: transparent;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
 }
 
 h1,

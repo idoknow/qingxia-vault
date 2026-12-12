@@ -60,3 +60,18 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+@media (max-width: 640px) {
+  .toolbar {
+    gap: 8px;
+  }
+  .search {
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .dateInput {
+    width: calc(50% - 4px);
+    height: 42px;
+  }
+}

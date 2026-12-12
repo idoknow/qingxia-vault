@@ -50,3 +50,17 @@
   color: var(--color-text-secondary);
   background: var(--color-bg-subtle);
 }
+
+@media (max-width: 640px) {
+  .toolbar {
+    gap: 8px;
+  }
+  .selectionBar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 12px;
+  }
+  .selectionBar button {
+    height: 34px;
+  }
+}

@@ -111,3 +111,16 @@
   color: var(--color-text-secondary);
   line-height: 1.7;
 }
+
+@media (max-width: 640px) {
+  .toolbar {
+    gap: 8px;
+  }
+  .search {
+    width: 100%;
+  }
+  .selectSmall {
+    width: calc(50% - 4px);
+    height: 42px;
+  }
+}

@@ -232,3 +232,21 @@
     max-width: 200px;
   }
 }
+
+@media (max-width: 640px) {
+  .toolbar {
+    gap: 8px;
+  }
+  .search {
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .actions {
+    gap: 0;
+  }
+  .link,
+  .subText {
+    max-width: 160px;
+  }
+}
