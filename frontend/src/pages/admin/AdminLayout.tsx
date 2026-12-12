@@ -138,7 +138,7 @@ export function AdminLayout() {
       <div className={styles.main}>
         <div className={styles.topbar}>
           <div className={styles.hstack}>
-            <button className={styles.menuBtn} style={{ display: 'grid' }} onClick={() => setNavOpen((v) => !v)} aria-label="菜单">
+            <button className={styles.menuBtn} onClick={() => setNavOpen((v) => !v)} aria-label="菜单">
               <Menu size={16} />
             </button>
             <span className={styles.topbarName}>{site.school_name}</span>
