@@ -13,7 +13,8 @@ deploy/secrets/*
 
 # runtime data
 data/
-storage/
+# 仅忽略仓库根目录的 storage/，避免误伤 backend/internal/storage 包
+/storage/
 logs/
 *.log
 
