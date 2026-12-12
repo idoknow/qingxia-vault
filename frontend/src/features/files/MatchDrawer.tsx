@@ -6,7 +6,8 @@ import { formatBytes } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Drawer } from '@/components/Modal'
 import { Button } from '@/components/Button'
-import { SelectField, TextField } from '@/components/Field'
+import { SelectField } from '@/components/Field'
+import { RegexBuilder } from './RegexBuilder'
 import { Segmented, Tabs } from '@/components/Segmented'
 import { EmptyState, Spinner } from '@/components/Common'
 import type { MatchResult, MatchRosterRow } from '@/lib/types'
@@ -152,16 +153,15 @@ export function MatchDrawer({ open, onClose, taskId }: { open: boolean; onClose:
           <div className={styles.stepHint}>已导入 {rules.length} 份名单</div>
           <SelectField
             value={ruleId}
-            onChange={(e) => setRuleId(e.target.value)}
-            style={{ marginTop: 8, height: 34 }}
-          >
-            <option value="">未选择名单</option>
-            {rules.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}（{r.roster_size} 人）
-              </option>
-            ))}
-          </SelectField>
+            onChange={setRuleId}
+            size="sm"
+            style={{ marginTop: 8 }}
+            ariaLabel="选择花名册"
+            options={[
+              { value: '', label: '未选择名单' },
+              ...rules.map((r) => ({ value: r.id, label: `${r.name}（${r.roster_size} 人）` })),
+            ]}
+          />
         </div>
         <div className={styles.step}>
           <div className={styles.stepIndex}>3</div>
@@ -182,14 +182,10 @@ export function MatchDrawer({ open, onClose, taskId }: { open: boolean; onClose:
       </div>
 
       {ruleType === 'regex' && (
-        <div style={{ marginBottom: 14 }}>
-          <TextField
-            label="自定义正则表达式（需包含命名分组 student_no / name）"
-            value={pattern}
-            onChange={(e) => setPattern(e.target.value)}
-            className={ui.mono}
-          />
-        </div>
+        <>
+          <div className={ui.label} style={{ marginBottom: 8 }}>按文件名生成匹配规则</div>
+          <RegexBuilder value={pattern} onChange={setPattern} />
+        </>
       )}
 
       {!taskId && <div className={styles.hintBox}>请先在文件管理器顶部选择具体任务，再使用名单核对工具。</div>}

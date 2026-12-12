@@ -1,6 +1,7 @@
-import { useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useState, type CSSProperties, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { cx } from '@/lib/cx'
+import { Select, type SelectOption } from './Select'
 import styles from './ui.module.css'
 
 interface BaseProps {
@@ -68,15 +69,39 @@ export function SelectField({
   error,
   required,
   className,
-  children,
-  ...rest
-}: BaseProps & SelectHTMLAttributes<HTMLSelectElement>) {
+  style,
+  options,
+  value,
+  onChange,
+  placeholder,
+  size,
+  disabled,
+  ariaLabel,
+}: BaseProps & {
+  options: SelectOption[]
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  size?: 'sm' | 'md'
+  disabled?: boolean
+  className?: string
+  style?: CSSProperties
+  ariaLabel?: string
+}) {
   return (
     <label className={styles.field}>
       {label && <span className={cx(styles.label, required && styles.required)}>{label}</span>}
-      <select {...rest} className={cx(styles.input, styles.select, error && styles.hasError, className)}>
-        {children}
-      </select>
+      <Select
+        value={value}
+        onChange={onChange}
+        options={options}
+        placeholder={placeholder}
+        size={size}
+        disabled={disabled}
+        className={className}
+        style={style}
+        ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+      />
       {error ? <span className={styles.error}>{error}</span> : hint ? <span className={styles.hint}>{hint}</span> : null}
     </label>
   )

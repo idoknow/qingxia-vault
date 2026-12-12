@@ -26,6 +26,7 @@ import { api, downloadFiles, saveBlob } from '@/lib/api'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
+import { Select } from '@/components/Select'
 import { PageHeader, Pagination, EmptyState, Spinner } from '@/components/Common'
 import { Segmented, Tabs } from '@/components/Segmented'
 import { Modal } from '@/components/Modal'
@@ -312,24 +313,19 @@ export function FilesPage() {
       />
 
       <div className={styles.toolbar}>
-        <select
-          className={`${ui.input} ${ui.select} ${styles.taskSelect}`}
+        <Select
+          className={styles.taskSelect}
           value={taskId}
-          onChange={(e) => {
-            setTaskId(e.target.value)
+          onChange={(v) => {
+            setTaskId(v)
             setFolder(null)
             setGrade('')
             setPage(1)
             resetSelection()
           }}
-        >
-          <option value="">选择任务</option>
-          {tasks.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.title}
-            </option>
-          ))}
-        </select>
+          ariaLabel="选择任务"
+          options={[{ value: '', label: '选择任务' }, ...tasks.map((t) => ({ value: t.id, label: t.title }))]}
+        />
         <Segmented<ViewMode>
           value={view}
           onChange={(v) => {
@@ -357,21 +353,17 @@ export function FilesPage() {
             }}
           />
         </div>
-        <select
-          className={`${ui.input} ${ui.select}`}
-          style={{ width: 120 }}
+        <Select
+          style={{ width: 130 }}
+          size="sm"
           value={ext}
-          onChange={(e) => {
-            setExt(e.target.value)
+          onChange={(v) => {
+            setExt(v)
             setPage(1)
           }}
-        >
-          {EXT_OPTIONS.map((o) => (
-            <option key={o || 'all'} value={o}>
-              {o ? `.${o}` : '全部格式'}
-            </option>
-          ))}
-        </select>
+          ariaLabel="文件格式"
+          options={EXT_OPTIONS.map((o) => ({ value: o, label: o ? `.${o}` : '全部格式' }))}
+        />
         <div className={styles.toolbarRight}>
           <Button size="sm" variant="secondary" icon={<Download size={14} />} onClick={() => void downloadSelected(selected)}>
             下载 {selected.length > 0 ? `(${selected.length})` : ''}
@@ -644,14 +636,17 @@ export function FilesPage() {
           </>
         }
       >
-        <select className={`${ui.input} ${ui.select}`} value={moveDest} onChange={(e) => setMoveDest(e.target.value)}>
-          <option value="">请选择目标文件夹</option>
-          {(foldersQuery.data?.items ?? []).map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.logical_path || f.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={moveDest}
+          onChange={setMoveDest}
+          placeholder="请选择目标文件夹"
+          ariaLabel="目标文件夹"
+          mobileTitle="移动到"
+          options={[
+            { value: '', label: '请选择目标文件夹' },
+            ...(foldersQuery.data?.items ?? []).map((f) => ({ value: f.id, label: f.logical_path || f.name })),
+          ]}
+        />
         <div className={ui.hint} style={{ marginTop: 8 }}>移动仅更新数据库中的虚拟目录结构与逻辑路径，不改变加密文件的实际落盘位置。</div>
       </Modal>
 

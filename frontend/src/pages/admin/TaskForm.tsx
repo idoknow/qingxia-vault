@@ -7,6 +7,7 @@ import { toast } from '@/stores/ui'
 import { Modal } from '@/components/Modal'
 import { Button } from '@/components/Button'
 import { Checkbox, TextField } from '@/components/Field'
+import { DatePicker } from '@/components/DatePicker'
 import { Segmented } from '@/components/Segmented'
 import { cx } from '@/lib/cx'
 import type { ClassRow, Task } from '@/lib/types'
@@ -165,8 +166,14 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
         <div className={ui.grid2}>
           <TextField label="任务名称" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：2026年秋季入团申请书收集" />
           <div />
-          <TextField label="开始时间" type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} />
-          <TextField label="截止时间" type="datetime-local" required value={end} onChange={(e) => setEnd(e.target.value)} />
+          <label className={ui.field}>
+            <span className={`${ui.label} ${ui.required}`}>开始时间</span>
+            <DatePicker withTime value={start} onChange={setStart} ariaLabel="开始时间" placeholder="选择开始时间" allowClear={false} />
+          </label>
+          <label className={ui.field}>
+            <span className={`${ui.label} ${ui.required}`}>截止时间</span>
+            <DatePicker withTime value={end} onChange={setEnd} ariaLabel="截止时间" placeholder="选择截止时间" allowClear={false} />
+          </label>
         </div>
 
         <div>

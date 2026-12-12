@@ -9,6 +9,7 @@ import { PageHeader, Pagination, EmptyState, Pill, Spinner } from '@/components/
 import { Segmented } from '@/components/Segmented'
 import { Drawer, Modal } from '@/components/Modal'
 import { PasswordField, TextField } from '@/components/Field'
+import { DatePicker } from '@/components/DatePicker'
 import { useAuth } from '@/stores/auth'
 import type { AuditLog, PageMeta } from '@/lib/types'
 import ui from '@/components/ui.module.css'
@@ -105,9 +106,24 @@ export function AuditPage() {
           value={actor}
           onChange={(e) => { setActor(e.target.value); setPage(1) }}
         />
-        <input className={`${ui.input} ${styles.dateInput}`} type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1) }} />
+        <DatePicker
+          className={styles.dateInput}
+          size="sm"
+          value={from}
+          onChange={(v) => { setFrom(v); setPage(1) }}
+          placeholder="开始日期"
+          ariaLabel="开始日期"
+          allowClear={false}
+        />
         <span className={ui.muted}>至</span>
-        <input className={`${ui.input} ${styles.dateInput}`} type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1) }} />
+        <DatePicker
+          className={styles.dateInput}
+          size="sm"
+          value={to}
+          onChange={(v) => { setTo(v); setPage(1) }}
+          placeholder="结束日期"
+          ariaLabel="结束日期"
+        />
       </div>
 
       {query.isLoading && <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>}

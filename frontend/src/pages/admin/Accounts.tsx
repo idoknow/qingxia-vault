@@ -10,6 +10,7 @@ import { PageHeader, Pagination, EmptyState, Pill, Spinner } from '@/components/
 import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Checkbox, SelectField, TextField } from '@/components/Field'
+import { Select } from '@/components/Select'
 import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/stores/auth'
 import type { ClassRow, MatchRosterRow, PageMeta, User } from '@/lib/types'
@@ -154,18 +155,25 @@ export function AccountsPage() {
             { value: 'committee', label: '团委' },
           ]}
         />
-        <select className={`${ui.input} ${ui.select} ${styles.selectSmall}`} value={grade} onChange={(e) => { setGrade(e.target.value); setPage(1) }}>
-          <option value="">全部年级</option>
-          {grades.map((g) => (
-            <option key={g} value={g}>{g}</option>
-          ))}
-        </select>
-        <select className={`${ui.input} ${ui.select} ${styles.selectSmall}`} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
-          <option value="">全部状态</option>
-          <option value="active">正常</option>
-          <option value="disabled">禁用</option>
-          <option value="banned">封禁</option>
-        </select>
+        <Select
+          className={styles.selectSmall}
+          value={grade}
+          onChange={(v) => { setGrade(v); setPage(1) }}
+          ariaLabel="年级筛选"
+          options={[{ value: '', label: '全部年级' }, ...grades.map((g) => ({ value: g, label: g }))]}
+        />
+        <Select
+          className={styles.selectSmall}
+          value={status}
+          onChange={(v) => { setStatus(v); setPage(1) }}
+          ariaLabel="状态筛选"
+          options={[
+            { value: '', label: '全部状态' },
+            { value: 'active', label: '正常' },
+            { value: 'disabled', label: '禁用' },
+            { value: 'banned', label: '封禁' },
+          ]}
+        />
         <span className={ui.muted} style={{ fontSize: 12 }}>共 {total} 个账号</span>
       </div>
 
@@ -406,10 +414,15 @@ function CreateUserModal({
           <TextField label="年级" required value={grade} onChange={(e) => setGrade(e.target.value)} placeholder="2026级" hint="必须为“入学年份+级”格式" />
           <TextField label="班级" required value={className} onChange={(e) => setClassName(e.target.value)} placeholder="如 3班" />
         </div>
-        <SelectField label="角色" value={role} onChange={(e) => setRole(e.target.value as 'secretary' | 'committee')}>
-          <option value="secretary">团支书</option>
-          {allowCommittee && <option value="committee">团委</option>}
-        </SelectField>
+        <SelectField
+          label="角色"
+          value={role}
+          onChange={(v) => setRole(v as 'secretary' | 'committee')}
+          options={[
+            { value: 'secretary', label: '团支书' },
+            ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
+          ]}
+        />
         {error && <div className={ui.error}>{error}</div>}
       </div>
     </Modal>
@@ -698,11 +711,16 @@ function EditUserModal({ user, onClose, onSaved }: { user: User | null; onClose:
           <TextField label="年级" value={grade} onChange={(e) => setGrade(e.target.value)} />
           <TextField label="班级" value={className} onChange={(e) => setClassName(e.target.value)} />
         </div>
-        <SelectField label="状态" value={status} onChange={(e) => setStatus(e.target.value as User['status'])}>
-          <option value="active">正常</option>
-          <option value="disabled">禁用</option>
-          <option value="banned">封禁</option>
-        </SelectField>
+        <SelectField
+          label="状态"
+          value={status}
+          onChange={(v) => setStatus(v as User['status'])}
+          options={[
+            { value: 'active', label: '正常' },
+            { value: 'disabled', label: '禁用' },
+            { value: 'banned', label: '封禁' },
+          ]}
+        />
         {error && <div className={ui.error}>{error}</div>}
       </div>
     </Modal>
