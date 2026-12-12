@@ -213,6 +213,18 @@
   display: grid;
 }
 
+/* 注意：基础态必须写在断点之前，否则会盖掉断点里的 display: grid */
+.menuBtn {
+  display: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-xs);
+  background: #fff;
+  color: var(--color-text-secondary);
+}
+
 @media (max-width: 1080px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
@@ -229,17 +241,6 @@
   .menuBtn {
     display: grid;
   }
-}
-
-.menuBtn {
-  display: none;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-xs);
-  background: #fff;
-  color: var(--color-text-secondary);
 }
 
 /* 移动端导航遮罩与动画 */
