@@ -57,11 +57,29 @@ func TestAnalyzeTrack(t *testing.T) {
 		{0, 0, 0}, {6, 1, 40}, {18, 2, 90}, {34, 1, 140}, {52, 3, 200},
 		{70, 2, 280}, {86, 2, 390}, {96, 1, 520}, {100, 2, 700},
 	}
-	if err := analyzeTrack(human, 100); err != nil {
+	if err := analyzeTrack(human, 100, true); err != nil {
 		t.Errorf("自然轨迹被误判: %v", err)
 	}
 	bot := []Point{{0, 0, 0}, {25, 0, 50}, {50, 0, 100}, {75, 0, 150}, {100, 0, 200}}
-	if err := analyzeTrack(bot, 100); err == nil {
+	if err := analyzeTrack(bot, 100, true); err == nil {
 		t.Error("匀速直线轨迹必须被拒绝")
+	}
+}
+
+// 滑动模式：鼠标横向直拖（Y 方向无抖动、速度均匀）属于正常人类操作，不应被拒。
+func TestAnalyzeTrackSlideMode(t *testing.T) {
+	slide := []Point{
+		{0, 2, 0}, {40, 2, 60}, {90, 2, 130}, {150, 2, 210},
+		{200, 2, 290}, {240, 2, 360}, {288, 2, 430},
+	}
+	if err := analyzeTrack(slide, 288, false); err != nil {
+		t.Errorf("滑动模式误判正常直拖: %v", err)
+	}
+	short := []Point{{0, 2, 0}, {40, 2, 60}, {80, 2, 130}, {120, 2, 210}, {150, 2, 280}}
+	if err := analyzeTrack(short, 288, false); err == nil {
+		t.Error("未拖到最右侧必须被拒绝")
+	}
+	if got := slideRequiredX(); got <= 0 || got >= captchaWidth {
+		t.Errorf("滑动阈值不合理: %d", got)
 	}
 }

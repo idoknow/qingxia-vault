@@ -51,7 +51,7 @@ func New(cfg *config.Config, gdb *gorm.DB, rdb *redis.Client, km *crypto.KeyMana
 		KM:      km,
 		Store:   store,
 		Geo:     geoFilter,
-		Captcha: security.NewCaptcha(rdb, cfg.CaptchaTolerancePx),
+		Captcha: security.NewCaptcha(rdb, cfg.CaptchaTolerancePx, cfg.CaptchaMode),
 		Guard:   security.NewGuard(rdb, cfg.LoginMaxFail, cfg.BanDuration),
 		Metrics: collector,
 		Clam:    clam,

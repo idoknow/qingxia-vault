@@ -26,24 +26,37 @@ const (
 	captchaPiece  = 56
 	captchaTTL    = 3 * time.Minute
 	ticketTTL     = 5 * time.Minute
+
+	// handleWidth 是前端滑块的宽度；滑动模式下只要求把滑块推到轨道最右端。
+	handleWidth = 52
+)
+
+// 验证码模式：slide = 把滑块从左推到右侧即可；puzzle = 拼图缺口对齐（旧版）。
+const (
+	ModeSlide  = "slide"
+	ModePuzzle = "puzzle"
 )
 
 var (
 	ErrCaptchaExpired = errors.New("验证码已失效，请刷新后重试")
 	ErrCaptchaWrong   = errors.New("滑块位置不正确，请重试")
+	ErrCaptchaShort   = errors.New("请把滑块拖到最右侧")
 	ErrCaptchaBot     = errors.New("滑动轨迹异常，请人工重试")
 )
 
-// Challenge 是下发给前端的拼图挑战，答案偏移量只在服务端保存。
+// Challenge 是下发给前端的滑块挑战，答案只在服务端保存。
 type Challenge struct {
 	ID        string `json:"challenge_id"`
-	Bg        string `json:"bg"`
-	Piece     string `json:"piece"`
+	Mode      string `json:"mode"`
+	Bg        string `json:"bg,omitempty"`
+	Piece     string `json:"piece,omitempty"`
 	Width     int    `json:"width"`
 	Height    int    `json:"height"`
 	PieceSize int    `json:"piece_size"`
 	PieceY    int    `json:"piece_y"`
 	Tolerance int    `json:"tolerance"`
+	// RequiredX 是滑动模式下的判定阈值（拖到该位置即视为到底）。
+	RequiredX int `json:"required_x"`
 }
 
 // Point 是拖拽轨迹采样点，T 为毫秒时间戳。
@@ -56,24 +69,57 @@ type Point struct {
 type Captcha struct {
 	rdb       *redis.Client
 	tolerance int
+	mode      string
 }
 
-func NewCaptcha(rdb *redis.Client, tolerance int) *Captcha {
+func NewCaptcha(rdb *redis.Client, tolerance int, mode string) *Captcha {
 	if tolerance <= 0 {
 		tolerance = 3
 	}
-	return &Captcha{rdb: rdb, tolerance: tolerance}
+	if mode != ModePuzzle {
+		mode = ModeSlide
+	}
+	return &Captcha{rdb: rdb, tolerance: tolerance, mode: mode}
+}
+
+// slideRequiredX 返回滑动模式下"拖到底"的判定位置：轨道可用行程的 92%。
+func slideRequiredX() int {
+	return int(math.Round(float64(captchaWidth-handleWidth) * 0.92))
 }
 
 type captchaAnswer struct {
-	X         int    `json:"x"`
-	Y         int    `json:"y"`
-	CreatedAt int64  `json:"created_at"`
-	FP        string `json:"fp"`
+	Mode      string  `json:"mode"`
+	X         float64 `json:"x"`
+	Y         int     `json:"y"`
+	RequiredX float64 `json:"required_x"`
+	CreatedAt int64   `json:"created_at"`
+	FP        string  `json:"fp"`
 }
 
-// New 生成拼图挑战。
+// New 生成挑战。slide 模式不渲染拼图，只下发轨道尺寸与阈值。
 func (c *Captcha) New(ctx context.Context, fp string) (*Challenge, error) {
+	id, err := randomHex(16)
+	if err != nil {
+		return nil, err
+	}
+
+	if c.mode == ModeSlide {
+		required := slideRequiredX()
+		answer := captchaAnswer{Mode: ModeSlide, RequiredX: float64(required), CreatedAt: time.Now().Unix(), FP: fp}
+		raw, _ := json.Marshal(answer)
+		if err := c.rdb.Set(ctx, "captcha:"+id, raw, captchaTTL).Err(); err != nil {
+			return nil, err
+		}
+		return &Challenge{
+			ID:        id,
+			Mode:      ModeSlide,
+			Width:     captchaWidth,
+			Height:    captchaHeight,
+			Tolerance: c.tolerance,
+			RequiredX: required,
+		}, nil
+	}
+
 	seed, err := randomSeed()
 	if err != nil {
 		return nil, err
@@ -103,17 +149,14 @@ func (c *Captcha) New(ctx context.Context, fp string) (*Challenge, error) {
 		return nil, err
 	}
 
-	id, err := randomHex(16)
-	if err != nil {
-		return nil, err
-	}
-	answer := captchaAnswer{X: targetX, Y: targetY, CreatedAt: time.Now().Unix(), FP: fp}
+	answer := captchaAnswer{Mode: ModePuzzle, X: float64(targetX), Y: targetY, CreatedAt: time.Now().Unix(), FP: fp}
 	raw, _ := json.Marshal(answer)
 	if err := c.rdb.Set(ctx, "captcha:"+id, raw, captchaTTL).Err(); err != nil {
 		return nil, err
 	}
 	return &Challenge{
 		ID:        id,
+		Mode:      ModePuzzle,
 		Bg:        dataURI(bgData),
 		Piece:     dataURI(pieceData),
 		Width:     captchaWidth,
@@ -124,7 +167,7 @@ func (c *Captcha) New(ctx context.Context, fp string) (*Challenge, error) {
 	}, nil
 }
 
-// Verify 校验偏移量与轨迹特征，通过后签发一次性通行票据。
+// Verify 校验滑动结果与轨迹特征，通过后签发一次性通行票据。
 func (c *Captcha) Verify(ctx context.Context, id string, offset float64, track []Point, fp string) (string, error) {
 	key := "captcha:" + id
 	raw, err := c.rdb.GetDel(ctx, key).Result()
@@ -138,10 +181,22 @@ func (c *Captcha) Verify(ctx context.Context, id string, offset float64, track [
 	if fp != "" && ans.FP != "" && ans.FP != fp {
 		return "", ErrCaptchaBot
 	}
-	if math.Abs(offset-float64(ans.X)) > float64(c.tolerance) {
+
+	target := ans.X
+	if ans.Mode == ModeSlide {
+		if ans.RequiredX <= 0 {
+			ans.RequiredX = float64(slideRequiredX())
+		}
+		if offset < ans.RequiredX {
+			return "", ErrCaptchaShort
+		}
+		// 滑动模式只要求拖到底，不对齐任何缺口；轨迹分析以实际到达位置为准。
+		target = offset
+	} else if math.Abs(offset-target) > float64(c.tolerance) {
 		return "", ErrCaptchaWrong
 	}
-	if err := analyzeTrack(track, float64(ans.X)); err != nil {
+
+	if err := analyzeTrack(track, target, ans.Mode != ModeSlide); err != nil {
 		return "", err
 	}
 	ticket, err := randomHex(24)
@@ -163,13 +218,23 @@ func (c *Captcha) ConsumeTicket(ctx context.Context, ticket string) bool {
 	return err == nil && v != ""
 }
 
-func analyzeTrack(track []Point, target float64) error {
-	if len(track) < 6 {
+// analyzeTrack 做行为特征检查。strict=false 用于"拖到最右侧"的滑动模式：
+// 鼠标横向直拖是正常人类行为，因此放宽垂直抖动与速度方差的要求。
+func analyzeTrack(track []Point, target float64, strict bool) error {
+	minPoints := 4
+	minDuration := 120.0
+	forwardRatio := 0.75
+	if strict {
+		minPoints = 6
+		minDuration = 220.0
+		forwardRatio = 0.82
+	}
+	if len(track) < minPoints {
 		return ErrCaptchaBot
 	}
 	first, last := track[0], track[len(track)-1]
 	duration := last.T - first.T
-	if duration < 220 || duration > 20000 {
+	if duration < minDuration || duration > 20000 {
 		return ErrCaptchaBot
 	}
 	if last.X < target-2 {
@@ -184,8 +249,11 @@ func analyzeTrack(track []Point, target float64) error {
 			forward++
 		}
 	}
-	if float64(forward)/float64(len(track)-1) < 0.82 {
+	if float64(forward)/float64(len(track)-1) < forwardRatio {
 		return ErrCaptchaBot
+	}
+	if !strict {
+		return nil
 	}
 	minY, maxY := track[0].Y, track[0].Y
 	for _, p := range track {

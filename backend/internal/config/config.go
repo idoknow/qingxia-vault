@@ -28,6 +28,7 @@ type Config struct {
 	LoginMaxFail        int
 	BanDuration         time.Duration
 	CaptchaTolerancePx  int
+	CaptchaMode         string
 	EnforceTLS          bool
 	AntiBot             bool
 	GeoIPEnabled        bool
@@ -62,6 +63,7 @@ func Load() (*Config, error) {
 		LoginMaxFail:        envInt("QX_LOGIN_MAX_FAIL", 5),
 		BanDuration:         time.Duration(envInt("QX_BAN_MINUTES", 30)) * time.Minute,
 		CaptchaTolerancePx:  envInt("QX_CAPTCHA_TOLERANCE_PX", 3),
+		CaptchaMode:         env("QX_CAPTCHA_MODE", "slide"),
 		EnforceTLS:          envBool("QX_ENFORCE_TLS", false),
 		AntiBot:             envBool("QX_ANTI_BOT", true),
 		GeoIPEnabled:        envBool("QX_GEOIP_ENABLED", false),

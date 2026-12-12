@@ -55,6 +55,8 @@
   overflow: hidden;
   display: flex;
   align-items: center;
+  cursor: pointer;
+  touch-action: none;
 }
 .barText {
   position: absolute;
@@ -64,6 +66,7 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   letter-spacing: 0.04em;
+  pointer-events: none;
 }
 .progress {
   position: absolute;
@@ -73,7 +76,9 @@
   background: rgba(10, 10, 10, 0.06);
 }
 .handle {
-  position: relative;
+  position: absolute;
+  left: 0;
+  top: 0;
   z-index: 1;
   width: 52px;
   height: 100%;
@@ -85,14 +90,15 @@
   background: var(--color-bg-page);
   color: var(--color-text-secondary);
   cursor: grab;
-  transition: background var(--transition-fast);
+  pointer-events: none;
 }
-.handle:active {
-  cursor: grabbing;
+.spin {
+  animation: spin 0.9s linear infinite;
 }
-.handle:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .ok {
   border-color: var(--color-bg-inverse);

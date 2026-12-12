@@ -11,8 +11,8 @@
 | GET | `/api/health` | 公开，健康检查 |
 | GET | `/api/settings/public` | 公开，学校名称/校徽 |
 | GET | `/api/media/logo` `/api/media/favicon` | 公开，校徽与 Favicon |
-| GET | `/api/auth/captcha` | 公开，生成滑块拼图挑战（答案仅存 Redis，3 分钟） |
-| POST | `/api/auth/captcha/verify` | 公开，校验偏移与轨迹，签发 5 分钟一次性票据 |
+| GET | `/api/auth/captcha` | 公开，生成滑块挑战（默认 `slide` 模式：把滑块拖到轨道最右侧即可；答案与阈值仅存 Redis，3 分钟） |
+| POST | `/api/auth/captcha/verify` | 公开，校验滑动是否到达终点与轨迹特征，签发 5 分钟一次性票据 |
 | POST | `/api/auth/login` | 公开，`{student_no,password,captcha_ticket}` → token / 用户 / 站点 |
 | GET | `/api/auth/me` | 当前用户、过期时间、强制改密标记 |
 | POST | `/api/auth/logout` | 吊销 Redis 会话 |
