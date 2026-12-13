@@ -816,7 +816,7 @@ func (a *App) exportTaskXLSX(c *gin.Context) {
 	}
 	f := newWorkbook()
 	sheet := "提交汇总"
-	setSheetHeader(f, sheet, []string{"年级", "班级", "团支书", "学号", "完成状态", "上传份数", "完成时间", "最后上传时间"})
+	setSheetHeader(f, sheet, []string{"年级", "班级", "参与人", "学号", "完成状态", "上传份数", "完成时间", "最后上传时间"})
 	for i, r := range rows {
 		status := "未完成"
 		if r.IsCompleted {
@@ -858,7 +858,7 @@ func (a *App) exportTaskCSV(c *gin.Context) {
 	}
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
-	buf.WriteString("年级,班级,团支书,学号,完成状态,上传份数,完成时间\n")
+	buf.WriteString("年级,班级,参与人,学号,完成状态,上传份数,完成时间\n")
 	for _, r := range rows {
 		status := "未完成"
 		if r.IsCompleted {

@@ -98,7 +98,7 @@ func (a *App) fileItemFromNode(n model.FileNode) fileItem {
 		}
 	}
 	if n.DeletedAt != nil {
-		remain := a.Cfg.TrashRetentionDays - int(time.Since(*n.DeletedAt).Hours()/24)
+		remain := a.trashRetentionDays() - int(time.Since(*n.DeletedAt).Hours()/24)
 		if remain < 0 {
 			remain = 0
 		}
@@ -715,7 +715,7 @@ func (a *App) deleteFiles(c *gin.Context) {
 	a.audit(c, "FILE", actor.DisplayName()+" · 删除文件 · 共 "+strconv.Itoa(total)+" 项", map[string]any{
 		"action": "delete", "total": total, "files": names, "to_trash": true,
 	}, actor)
-	response.OK(c, gin.H{"moved_to_trash": total, "retention_days": a.Cfg.TrashRetentionDays})
+	response.OK(c, gin.H{"moved_to_trash": total, "retention_days": a.trashRetentionDays()})
 }
 
 func (a *App) descendantIDs(rootID string) []string {
@@ -768,7 +768,7 @@ func (a *App) listTrash(c *gin.Context) {
 		items = append(items, item)
 	}
 	response.OK(c, gin.H{
-		"items": items, "retention_days": a.Cfg.TrashRetentionDays,
+		"items": items, "retention_days": a.trashRetentionDays(),
 		"page": gin.H{"page": page, "page_size": size, "total": total},
 	})
 }

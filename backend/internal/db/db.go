@@ -75,6 +75,18 @@ func Migrate(dsn string) error {
 		return fmt.Errorf("初始化迁移器失败: %w", err)
 	}
 	defer func() { _, _ = m.Close() }()
+	// 上次迁移失败会把库标记为 dirty。PostgreSQL 的多语句迁移在单个隐式事务中执行，
+	// 失败时已整体回滚，因此可安全回退到上一个版本后重试一次。
+	if version, dirty, verr := m.Version(); verr == nil && dirty {
+		prev := int(version) - 1
+		if prev < 1 {
+			prev = -1
+		}
+		log.Printf("[migrate] 检测到版本 %d 处于 dirty 状态，回退到 %d 后重试", version, prev)
+		if err := m.Force(prev); err != nil {
+			return fmt.Errorf("重置 dirty 迁移版本失败: %w", err)
+		}
+	}
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("执行迁移失败: %w", err)
 	}

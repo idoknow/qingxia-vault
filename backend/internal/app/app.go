@@ -39,6 +39,7 @@ type App struct {
 	Metrics *metrics.Collector
 	Clam    *clamav.Scanner
 
+	flags  runtimeFlags
 	Engine *gin.Engine
 }
 
@@ -57,6 +58,7 @@ func New(cfg *config.Config, gdb *gorm.DB, rdb *redis.Client, km *crypto.KeyMana
 		Clam:    clam,
 	}
 	a.Auth = auth.NewManager(km.Derive("qingxia/jwt/v1", 32), cfg.SessionTTL, rdb)
+	a.reloadRuntimeFlags()
 	a.Engine = a.buildRouter()
 	return a
 }
@@ -73,8 +75,8 @@ func (a *App) buildRouter() *gin.Engine {
 	r.Use(gin.Recovery())
 	r.MaxMultipartMemory = 24 << 20
 
-	r.Use(middleware.SecurityHeaders(a.Cfg))
-	r.Use(middleware.RequireTLS(a.Cfg))
+	r.Use(middleware.SecurityHeaders(a.httpsForced))
+	r.Use(middleware.RequireTLS(a.httpsForced))
 	r.Use(middleware.ClientEnvMiddleware())
 	r.Use(middleware.GeoBlock(a.deps()))
 	r.Use(middleware.AntiBot(a.Cfg))

@@ -174,7 +174,7 @@ export async function exportTaskPoster(task: Task, rows: Submission[], schoolNam
   ctx.font = '400 12px "PingFang SC", sans-serif'
   ctx.fillText('年级', padding, ly - 14)
   ctx.fillText('班级', padding + 100, ly - 14)
-  ctx.fillText('团支书', padding + 240, ly - 14)
+  ctx.fillText('参与人', padding + 240, ly - 14)
   ctx.fillText('份数', padding + 460, ly - 14)
   ctx.fillText('完成时间', padding + 540, ly - 14)
   ctx.textAlign = 'right'

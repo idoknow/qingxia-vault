@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, AlertTriangle } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { api } from '@/lib/api'
-import { formatBytes, formatDateTime, formatNumber } from '@/lib/format'
+import { formatBytes, formatNumber } from '@/lib/format'
 import { PageHeader, Spinner } from '@/components/Common'
 import type { DashboardMetrics } from '@/lib/types'
 import styles from './Dashboard.module.css'
@@ -73,15 +73,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader
-        title="数据总览"
-        subtitle={`实时监控 · 每 5 秒刷新 · ${formatDateTime(m.system.at)}`}
-        actions={
-          <span className={styles.panelHint} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Activity size={13} /> 探针在线
-          </span>
-        }
-      />
+      <PageHeader title="数据总览" />
       <div className={styles.kpiGrid}>
         {kpis.map((k) => (
           <div className={styles.kpi} key={k.label}>
@@ -91,6 +83,18 @@ export function DashboardPage() {
           </div>
         ))}
       </div>
+
+      <section className={styles.dialPanel} aria-label="仪表盘">
+        <Dial label="CPU" value={m.system.cpu} text={`${m.system.cpu.toFixed(0)}%`} />
+        <Dial label="内存" value={m.system.memory} text={`${m.system.memory.toFixed(0)}%`} />
+        <Dial label="磁盘" value={disk.used_pct} text={`${disk.used_pct.toFixed(0)}%`} sub={`剩余 ${formatBytes(disk.free_bytes)}`} />
+        <Dial
+          label="API P95 延迟"
+          value={Math.min(100, m.system.latency_p95 / 10)}
+          text={`${m.system.latency_p95.toFixed(0)}`}
+          unit="ms"
+        />
+      </section>
 
       <div className={styles.layout}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -168,11 +172,7 @@ export function DashboardPage() {
           <section className={styles.panel}>
             <div className={styles.panelHead}>
               <div className={styles.panelTitle}>系统负载与延迟</div>
-              <div className={styles.panelHint}>5 秒采样</div>
             </div>
-            <Gauge label="CPU 使用率" value={m.system.cpu} />
-            <Gauge label="内存占用率" value={m.system.memory} />
-            <Gauge label="API P95 延迟" value={Math.min(100, m.system.latency_p95 / 10)} text={`${m.system.latency_p95.toFixed(0)} ms`} />
             <div className={styles.loadGrid}>
               <div className={styles.loadCell}>
                 <div className={styles.loadLabel}>1 分钟 Load</div>
@@ -222,17 +222,46 @@ function Row({ label, value }: { label: string; value: string }) {
   )
 }
 
-function Gauge({ label, value, text }: { label: string; value: number; text?: string }) {
-  const pct = Math.max(0, Math.min(100, value))
+/** 270° 圆弧仪表：value 为 0~100 的占比，超过 80 用警示色。 */
+function Dial({ label, value, text, unit, sub }: { label: string; value: number; text: string; unit?: string; sub?: string }) {
+  const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0))
+  const r = 44
+  const c = 2 * Math.PI * r
+  const arc = c * 0.75
+  const tone = pct >= 90 ? 'var(--color-status-danger)' : pct >= 80 ? 'var(--color-status-warning)' : 'var(--color-text-primary)'
   return (
-    <div className={styles.gauge}>
-      <div className={styles.gaugeHead}>
-        <span>{label}</span>
-        <span className={styles.gaugeValue}>{text ?? `${pct.toFixed(1)}%`}</span>
-      </div>
-      <div className={styles.track}>
-        <div className={styles.bar} style={{ width: `${pct}%` }} />
-      </div>
+    <div className={styles.dial}>
+      <svg viewBox="0 0 120 120" className={styles.dialSvg} role="img" aria-label={`${label} ${text}${unit ?? ''}`}>
+        <circle
+          cx="60"
+          cy="60"
+          r={r}
+          fill="none"
+          stroke="var(--color-border-default)"
+          strokeWidth="9"
+          strokeLinecap="round"
+          strokeDasharray={`${arc} ${c}`}
+          transform="rotate(135 60 60)"
+        />
+        <circle
+          cx="60"
+          cy="60"
+          r={r}
+          fill="none"
+          stroke={tone}
+          strokeWidth="9"
+          strokeLinecap="round"
+          strokeDasharray={`${(arc * pct) / 100} ${c}`}
+          transform="rotate(135 60 60)"
+          className={styles.dialValueArc}
+        />
+        <text x="60" y="62" textAnchor="middle" className={styles.dialText}>
+          {text}
+          {unit && <tspan className={styles.dialUnit}> {unit}</tspan>}
+        </text>
+      </svg>
+      <div className={styles.dialLabel}>{label}</div>
+      {sub && <div className={styles.dialSub}>{sub}</div>}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ImagePlus, Save, ShieldCheck } from 'lucide-react'
+import { ImagePlus, Save } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -19,6 +19,20 @@ interface Settings {
   updated_at: string
 }
 
+interface Effective {
+  enforce_https: boolean
+  trash_retention_days: number
+  audit_retention_days: number
+}
+
+interface SettingsResponse {
+  settings: Settings
+  effective: Effective
+}
+
+const MIN_DAYS = 1
+const MAX_DAYS = 365
+
 export function SettingsPage() {
   const qc = useQueryClient()
   const setSite = useAuth((s) => s.setSite)
@@ -26,26 +40,85 @@ export function SettingsPage() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [httpsBusy, setHttpsBusy] = useState(false)
+  const [trashDays, setTrashDays] = useState('')
+  const [auditDays, setAuditDays] = useState('')
+  const [daysBusy, setDaysBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
-  const query = useQuery({ queryKey: ['settings'], queryFn: () => api<{ settings: Settings }>('/api/settings') })
+  const query = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsResponse>('/api/settings') })
+  const effective = query.data?.effective
 
   useEffect(() => {
     if (query.data?.settings.school_name) setName(query.data.settings.school_name)
+    if (query.data?.effective) {
+      setTrashDays(String(query.data.effective.trash_retention_days))
+      setAuditDays(String(query.data.effective.audit_retention_days))
+    }
   }, [query.data])
+
+  const applyResponse = (res: SettingsResponse) => {
+    qc.setQueryData(['settings'], res)
+  }
 
   const saveName = async () => {
     setBusy(true)
     try {
-      await api('/api/settings', { method: 'PUT', body: { school_name: name } })
+      const res = await api<SettingsResponse>('/api/settings', { method: 'PUT', body: { school_name: name } })
+      applyResponse(res)
       setSite({ ...site, school_name: name })
       document.title = `${name} · 青匣文件收集`
-      toast.success('学校名称已更新，登录页与导出抬头同步生效')
-      void qc.invalidateQueries({ queryKey: ['settings'] })
+      toast.success('学校名称已更新')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const toggleHTTPS = async () => {
+    if (!effective) return
+    const next = !effective.enforce_https
+    setHttpsBusy(true)
+    try {
+      const res = await api<SettingsResponse>('/api/settings', { method: 'PUT', body: { enforce_https: next } })
+      applyResponse(res)
+      toast.success(next ? '已开启强制 HTTPS' : '已关闭强制 HTTPS')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setHttpsBusy(false)
+    }
+  }
+
+  const parseDays = (v: string) => {
+    const n = Number(v)
+    return Number.isInteger(n) && n >= MIN_DAYS && n <= MAX_DAYS ? n : null
+  }
+  const trashValue = parseDays(trashDays)
+  const auditValue = parseDays(auditDays)
+  const daysDirty =
+    !!effective && (trashValue !== effective.trash_retention_days || auditValue !== effective.audit_retention_days)
+
+  const saveDays = async () => {
+    if (trashValue === null || auditValue === null) {
+      toast.error(`保留天数需为 ${MIN_DAYS}~${MAX_DAYS} 之间的整数`)
+      return
+    }
+    setDaysBusy(true)
+    try {
+      const res = await api<SettingsResponse>('/api/settings', {
+        method: 'PUT',
+        body: { trash_retention_days: trashValue, audit_retention_days: auditValue },
+      })
+      applyResponse(res)
+      void qc.invalidateQueries({ queryKey: ['trash'] })
+      void qc.invalidateQueries({ queryKey: ['audit'] })
+      toast.success('保留天数已更新')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setDaysBusy(false)
     }
   }
 
@@ -59,7 +132,7 @@ export function SettingsPage() {
         formData: fd,
       })
       setSite({ ...site, logo_path: res.logo_path, favicon_path: res.favicon_path })
-      toast.success('校徽已更新，系统 Logo 与 Favicon 已自动生成')
+      toast.success('校徽已更新')
       void qc.invalidateQueries({ queryKey: ['settings'] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '上传失败')
@@ -72,32 +145,30 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="网站管理" subtitle="修改学校名称与校徽，实时同步登录页、导航栏、浏览器标题与导出统计抬头" />
+      <PageHeader title="网站管理" />
       <div className={styles.grid}>
-        <div>
-          <section className={styles.card} style={{ marginBottom: 16 }}>
+        <div className={styles.column}>
+          <section className={styles.card}>
             <div className={styles.cardTitle}>学校名称</div>
-            <div className={styles.cardDesc}>该名称将用于登录页标题、顶部导航品牌名、浏览器标题以及统计图和表格的页眉抬头。</div>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div className={styles.inlineForm}>
               <TextField
-                label="学校名称"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="如：桂林中学"
-                style={{ minWidth: 280 }}
+                aria-label="学校名称"
+                className={styles.nameInput}
               />
               <Button variant="primary" icon={<Save size={14} />} loading={busy} onClick={() => void saveName()}>
-                保存名称
+                保存
               </Button>
             </div>
           </section>
 
           <section className={styles.card}>
-            <div className={styles.cardTitle}>校徽图标</div>
-            <div className={styles.cardDesc}>支持 PNG / JPG / SVG，上传后服务端自动裁剪生成 512px 系统 Logo 与 64px Favicon，并用于登录页与导出长图。</div>
+            <div className={styles.cardTitle}>校徽</div>
             <div className={styles.logoRow}>
               <div className={styles.logoPreview}>
-                {logoPath ? <img src={logoPath} alt="校徽" /> : <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>暂无校徽</span>}
+                {logoPath ? <img src={logoPath} alt="校徽" /> : <span className={styles.muted}>暂无校徽</span>}
               </div>
               <div>
                 <Button
@@ -108,10 +179,7 @@ export function SettingsPage() {
                 >
                   上传新校徽
                 </Button>
-                <div className={styles.logoHint} style={{ marginTop: 8 }}>
-                  建议使用正方形图片，单边不小于 128px，文件不超过 3MB。
-                  {query.data?.settings.logo_path ? <div>当前文件：{query.data.settings.logo_path}</div> : null}
-                </div>
+                <div className={styles.logoHint}>PNG / JPG / SVG，不超过 3MB</div>
               </div>
               <input
                 ref={fileRef}
@@ -125,52 +193,70 @@ export function SettingsPage() {
                 }}
               />
             </div>
-            <div className={styles.cardDesc} style={{ marginBottom: 0 }}>
-              最后更新：{query.data ? formatDateTime(query.data.settings.updated_at) : '—'}
-            </div>
+            <div className={styles.muted}>最后更新：{query.data ? formatDateTime(query.data.settings.updated_at) : '—'}</div>
           </section>
         </div>
 
-        <section className={styles.card}>
-          <div className={styles.cardTitle}>安全策略（只读）</div>
-          <div className={styles.cardDesc}>以下策略由服务端环境变量控制，修改后需重启 API 容器生效。</div>
-          <div className={styles.policy}>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              会话最长有效期 24 小时，Redis 会话与 JWT 双重校验，到期强制下线。
+        <div className={styles.column}>
+          <section className={styles.card}>
+            <div className={styles.switchRow}>
+              <div>
+                <div className={styles.cardTitle}>强制 HTTPS</div>
+                <div className={styles.muted}>开启后 HTTP 访问会自动跳转到 HTTPS</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!effective?.enforce_https}
+                aria-label="强制 HTTPS"
+                className={styles.switch}
+                data-on={effective?.enforce_https ? 'true' : 'false'}
+                disabled={!effective || httpsBusy}
+                onClick={() => void toggleHTTPS()}
+              >
+                <span className={styles.switchKnob} />
+              </button>
             </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              连续登录失败 5 次触发浏览器指纹 + IP 双维度封禁 30 分钟。
+          </section>
+
+          <section className={styles.card}>
+            <div className={styles.cardTitle}>数据保留</div>
+            <div className={styles.daysGrid}>
+              <TextField
+                label="回收站保留天数"
+                type="number"
+                inputMode="numeric"
+                min={MIN_DAYS}
+                max={MAX_DAYS}
+                value={trashDays}
+                onChange={(e) => setTrashDays(e.target.value)}
+                error={trashDays !== '' && trashValue === null ? `${MIN_DAYS}~${MAX_DAYS} 天` : undefined}
+              />
+              <TextField
+                label="日志保留天数"
+                type="number"
+                inputMode="numeric"
+                min={MIN_DAYS}
+                max={MAX_DAYS}
+                value={auditDays}
+                onChange={(e) => setAuditDays(e.target.value)}
+                error={auditDays !== '' && auditValue === null ? `${MIN_DAYS}~${MAX_DAYS} 天` : undefined}
+              />
             </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              登录、加密打包等高敏操作需通过行为式滑块验证，校验缺口偏移与拖拽轨迹。
+            <div className={styles.cardFoot}>
+              <span className={styles.muted}>每日 02:00 自动清理过期数据</span>
+              <Button
+                variant="primary"
+                icon={<Save size={14} />}
+                loading={daysBusy}
+                disabled={!daysDirty || trashValue === null || auditValue === null}
+                onClick={() => void saveDays()}
+              >
+                保存
+              </Button>
             </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              文件上传后先做魔数校验，再由 ClamAV 全量扫描，命中风险立即隔离销毁。
-            </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              静态文件全部采用 AES-256-GCM 信封加密（DEK + KEK），磁盘不留明文。
-            </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              下载均走一次性令牌，Redis GETDEL 消费，5 分钟内失效且不可重放。
-            </div>
-            <div className={styles.policyItem}>
-              <span className={styles.badge} />
-              回收站默认保留 14 天，审计日志保留 7 天，每日 02:00 自动清理。
-            </div>
-          </div>
-          <div className={styles.env}>
-            部署提示：QX_ENFORCE_TLS=true 时强制 HTTPS（TLS 1.3）；QX_GEOIP_ENABLED=true 时仅放行中国大陆 IP；QX_CLAMAV_ENABLED=true 时启用病毒扫描。
-          </div>
-          <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--color-text-muted)' }}>
-            <ShieldCheck size={14} /> 黑白极简 · 同心圆角 · 禁用 TailwindCSS
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
     </>
   )

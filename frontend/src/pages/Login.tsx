@@ -144,7 +144,6 @@ export function LoginPage() {
         {stage === 'login' ? (
           <>
             <h1 className={styles.headline}>登录青匣</h1>
-            <p className={styles.sub}>团委统筹发布，团支书班级汇总。所有材料静态加密存储，操作全程审计。</p>
             {banNotice && (
               <div className={styles.banNotice} role="alert">
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />

@@ -66,7 +66,6 @@ export function AuditPage() {
     <>
       <PageHeader
         title="审计日志"
-        subtitle={`日志默认保留 ${query.data?.retention_days ?? 7} 天，每日凌晨自动清理；仅超级管理员可清空日志`}
         actions={
           me?.role === 'super_admin' ? (
             <Button
@@ -228,7 +227,6 @@ export function AuditPage() {
         <div className={ui.vstack}>
           <PasswordField label="当前登录密码" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
           <TextField label="请输入「清空审计日志」" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="清空审计日志" />
-          <div className={ui.hint}>清空操作本身会作为一条新的管理员操作日志被记录。</div>
         </div>
       </Modal>
     </>

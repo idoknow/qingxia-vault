@@ -159,6 +159,10 @@ type SiteSetting struct {
 	SchoolName  string    `gorm:"column:school_name;size:200;not null" json:"school_name"`
 	LogoPath    string    `gorm:"column:logo_path;size:512" json:"logo_path"`
 	FaviconPath string    `gorm:"column:favicon_path;size:512" json:"favicon_path"`
+	// 以下三项为空时沿用环境变量默认值。
+	EnforceHTTPS       *bool     `gorm:"column:enforce_https" json:"enforce_https"`
+	TrashRetentionDays *int      `gorm:"column:trash_retention_days" json:"trash_retention_days"`
+	AuditRetentionDays *int      `gorm:"column:audit_retention_days" json:"audit_retention_days"`
 	UpdatedBy   string    `gorm:"column:updated_by;type:uuid" json:"updated_by"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }

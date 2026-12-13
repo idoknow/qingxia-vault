@@ -119,7 +119,6 @@ export function AdminLayout() {
           <div className={styles.mark}>{site.logo_path ? <img src={`/api/media/logo?v=${site.logo_path}`} alt="校徽" /> : <span>青</span>}</div>
           <div style={{ minWidth: 0 }}>
             <div className={styles.brandName}>{site.school_name}</div>
-            <div className={styles.brandSub}>QingXia Vault</div>
           </div>
         </div>
         <nav className={styles.nav}>
@@ -132,7 +131,6 @@ export function AdminLayout() {
             <span className={styles.sessionTime}>{tip}</span>
           </div>
           <div className={styles.userCard}>
-            <div className={styles.avatar}>{(user?.name || '青').slice(0, 1)}</div>
             <div className={styles.userMeta}>
               <div className={styles.userName}>{user?.name || user?.student_no}</div>
               <div className={styles.userRole}>{ROLE_LABEL[user?.role ?? ''] ?? '—'} · {user?.student_no}</div>

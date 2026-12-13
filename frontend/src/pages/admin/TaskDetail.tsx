@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api, apiBlob, downloadFiles, saveBlob } from '@/lib/api'
-import { formatBytes, formatDateTime, remainText, ROLE_LABEL } from '@/lib/format'
+import { formatBytes, formatDateTime, remainText } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
 import { PageHeader, Pagination, Pill, EmptyState, Spinner } from '@/components/Common'
@@ -71,7 +71,7 @@ export function TaskDetailPage() {
   const reopen = useMutation({
     mutationFn: (userIds: string[]) => api(`/api/tasks/${id}/reopen`, { method: 'POST', body: { user_ids: userIds } }),
     onSuccess: () => {
-      toast.success('已退回，团支书可继续补传')
+      toast.success('已退回，参与成员可继续补传')
       setSelected([])
       setReopenOpen(false)
       void qc.invalidateQueries({ queryKey: ['task', id] })
@@ -187,10 +187,7 @@ export function TaskDetailPage() {
           </div>
         </div>
         <div style={{ flex: 1, minWidth: 240 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>结果导出</div>
-          <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)', marginBottom: 12, lineHeight: 1.7 }}>
-            表格含年级、班级、团支书、学号、完成状态、上传份数与完成时间；统计长图带校徽与学校名称，可直接在工作群通报。
-          </div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>结果导出</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button size="sm" variant="secondary" icon={<FileSpreadsheet size={14} />} onClick={() => void exportFile('xlsx')}>
               导出 Excel
@@ -288,7 +285,7 @@ export function TaskDetailPage() {
               </th>
               <th>年级</th>
               <th>班级</th>
-              <th>团支书</th>
+              <th>参与人</th>
               <th>学号</th>
               <th>状态</th>
               <th>份数</th>
@@ -370,7 +367,6 @@ export function TaskDetailPage() {
         onClose={() => setUploadOpen(false)}
         wide
         title="上传补充文件"
-        description="团委直接上传的文件归入任务目录下的 _committee_custom 公共文件夹，同样经过加密落盘与病毒扫描。"
       >
         <UploadPanel
           taskId={task.id}
@@ -383,7 +379,7 @@ export function TaskDetailPage() {
       <ConfirmDialog
         open={closing}
         title="结束收集任务？"
-        description="结束后团支书无法继续上传，已完成状态与文件全部保留。"
+        description="结束后参与成员无法继续上传，已完成状态与文件全部保留。"
         confirmText="结束任务"
         danger
         loading={closeTask.isPending}
@@ -394,7 +390,7 @@ export function TaskDetailPage() {
       <ConfirmDialog
         open={reopenOpen}
         title="退回所选班级？"
-        description="退回后这些班级的完成状态将重置为未完成，团支书可继续补传并重新提交完成确认。已有文件不受影响。"
+        description="退回后这些班级的完成状态将重置为未完成，参与成员可继续补传并重新提交完成确认。已有文件不受影响。"
         confirmText="确认退回"
         danger
         loading={reopen.isPending}
@@ -402,9 +398,6 @@ export function TaskDetailPage() {
         onConfirm={() => reopen.mutate(selected)}
       />
 
-      <div style={{ marginTop: 18, fontSize: 11.5, color: 'var(--color-text-muted)' }}>
-        团委视图提示：{ROLE_LABEL.committee} 可直接上传补充材料；统计口径以文件实际入库数量为准。
-      </div>
       <div style={{ display: 'none' }}>{classesQuery.data?.items.length}</div>
     </>
   )

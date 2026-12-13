@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/image/draw"
 
+	"github.com/idoknow/qingxia-vault/backend/internal/middleware"
 	"github.com/idoknow/qingxia-vault/backend/internal/model"
 	"github.com/idoknow/qingxia-vault/backend/internal/response"
 )
@@ -39,20 +40,28 @@ func (a *App) getSettings(c *gin.Context) {
 		response.ServerError(c, "读取站点配置失败")
 		return
 	}
-	response.OK(c, gin.H{"settings": s})
+	response.OK(c, gin.H{"settings": s, "effective": a.effectiveSettings(s)})
 }
 
+// effectiveSettings 返回实际生效的运行策略（数据库为空时取环境变量默认值）。
+func (a *App) effectiveSettings(s *model.SiteSetting) gin.H {
+	return gin.H{
+		"enforce_https":        effectiveHTTPS(s, a.Cfg.EnforceTLS),
+		"trash_retention_days": effectiveDays(s.TrashRetentionDays, a.Cfg.TrashRetentionDays),
+		"audit_retention_days": effectiveDays(s.AuditRetentionDays, a.Cfg.AuditRetentionDays),
+	}
+}
+
+// updateSettings 部分更新站点配置：只修改请求中出现的字段。
 func (a *App) updateSettings(c *gin.Context) {
 	var req struct {
-		SchoolName string `json:"school_name"`
+		SchoolName         *string `json:"school_name"`
+		EnforceHTTPS       *bool   `json:"enforce_https"`
+		TrashRetentionDays *int    `json:"trash_retention_days"`
+		AuditRetentionDays *int    `json:"audit_retention_days"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "参数格式不正确")
-		return
-	}
-	name := strings.TrimSpace(req.SchoolName)
-	if name == "" || len([]rune(name)) > 60 {
-		response.BadRequest(c, "学校名称不能为空且不得超过 60 字")
 		return
 	}
 	s, err := a.settings()
@@ -60,16 +69,81 @@ func (a *App) updateSettings(c *gin.Context) {
 		response.ServerError(c, "读取站点配置失败")
 		return
 	}
-	before := s.SchoolName
-	if err := a.DB.Model(&model.SiteSetting{}).Where("id = 1").
-		Updates(map[string]any{"school_name": name, "updated_by": a.currentUser(c).ID, "updated_at": time.Now()}).Error; err != nil {
-		response.ServerError(c, "保存失败")
+	user := a.currentUser(c)
+	updates := map[string]any{}
+	type change struct {
+		label, item  string
+		before, after any
+	}
+	var changes []change
+
+	if req.SchoolName != nil {
+		name := strings.TrimSpace(*req.SchoolName)
+		if name == "" || len([]rune(name)) > 60 {
+			response.BadRequest(c, "学校名称不能为空且不得超过 60 字")
+			return
+		}
+		if name != s.SchoolName {
+			updates["school_name"] = name
+			changes = append(changes, change{"学校名称", "school_name", s.SchoolName, name})
+		}
+	}
+	if req.EnforceHTTPS != nil {
+		before := effectiveHTTPS(s, a.Cfg.EnforceTLS)
+		// 防止把自己锁在门外：只有当前就是通过 HTTPS 访问时才允许开启。
+		if *req.EnforceHTTPS && !middleware.RequestIsHTTPS(c) {
+			response.BadRequest(c, "当前不是通过 HTTPS 访问，开启强制 HTTPS 会导致无法访问，请先配置好 HTTPS 再开启")
+			return
+		}
+		updates["enforce_https"] = *req.EnforceHTTPS
+		if before != *req.EnforceHTTPS {
+			changes = append(changes, change{"强制 HTTPS", "enforce_https", before, *req.EnforceHTTPS})
+		}
+	}
+	checkDays := func(v *int, label string) bool {
+		if v != nil && (*v < minRetentionDays || *v > maxRetentionDays) {
+			response.BadRequest(c, fmt.Sprintf("%s需在 %d~%d 天之间", label, minRetentionDays, maxRetentionDays))
+			return false
+		}
+		return true
+	}
+	if !checkDays(req.TrashRetentionDays, "回收站保留天数") || !checkDays(req.AuditRetentionDays, "日志保留天数") {
 		return
 	}
-	a.audit(c, "CONFIG", a.currentUser(c).DisplayName()+" · 修改配置 · 学校名称", map[string]any{
-		"item": "school_name", "before": before, "after": name, "action": "update_settings",
-	}, a.currentUser(c))
-	response.OK(c, gin.H{"school_name": name})
+	if req.TrashRetentionDays != nil {
+		before := effectiveDays(s.TrashRetentionDays, a.Cfg.TrashRetentionDays)
+		updates["trash_retention_days"] = *req.TrashRetentionDays
+		if before != *req.TrashRetentionDays {
+			changes = append(changes, change{"回收站保留天数", "trash_retention_days", before, *req.TrashRetentionDays})
+		}
+	}
+	if req.AuditRetentionDays != nil {
+		before := effectiveDays(s.AuditRetentionDays, a.Cfg.AuditRetentionDays)
+		updates["audit_retention_days"] = *req.AuditRetentionDays
+		if before != *req.AuditRetentionDays {
+			changes = append(changes, change{"日志保留天数", "audit_retention_days", before, *req.AuditRetentionDays})
+		}
+	}
+	if len(updates) > 0 {
+		updates["updated_by"] = user.ID
+		updates["updated_at"] = time.Now()
+		if err := a.DB.Model(&model.SiteSetting{}).Where("id = 1").Updates(updates).Error; err != nil {
+			response.ServerError(c, "保存失败")
+			return
+		}
+		a.reloadRuntimeFlags()
+	}
+	for _, ch := range changes {
+		a.audit(c, "CONFIG", user.DisplayName()+" · 修改配置 · "+ch.label, map[string]any{
+			"item": ch.item, "before": ch.before, "after": ch.after, "action": "update_settings",
+		}, user)
+	}
+	fresh, err := a.settings()
+	if err != nil {
+		response.ServerError(c, "读取站点配置失败")
+		return
+	}
+	response.OK(c, gin.H{"settings": fresh, "effective": a.effectiveSettings(fresh), "school_name": fresh.SchoolName})
 }
 
 // uploadLogo 校验并保存校徽，自动生成多尺寸 Logo 与 Favicon。

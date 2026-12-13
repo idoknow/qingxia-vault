@@ -221,7 +221,6 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="账号管理"
-        subtitle="团支书账号支持单个创建、班级框架批量生成与表格导入；初始密码仅展示一次，数据库仅保存 Argon2id 哈希"
         actions={
           <>
             <Button size="sm" variant="secondary" icon={<Upload size={14} />} onClick={() => setImportOpen(true)}>
@@ -280,7 +279,7 @@ export function AccountsPage() {
 
       {query.isLoading && <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>}
       {!query.isLoading && items.length === 0 && (
-        <EmptyState icon={<Users size={26} strokeWidth={1.4} />} title="没有符合条件的账号" hint="可通过新建、批量生成或表格导入创建团支书账号。" />
+        <EmptyState icon={<Users size={26} strokeWidth={1.4} />} title="没有符合条件的账号" hint="可通过新建、批量生成或表格导入创建账号。" />
       )}
 
       {items.length > 0 && (
@@ -572,7 +571,6 @@ function CreateUserModal({
       open={open}
       onClose={onClose}
       title="新建账号"
-      description="初始密码将在创建后一次性展示，支持导出 Excel 分发清单。"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -641,7 +639,6 @@ function BatchModal({ open, onClose, onCreated, grades }: { open: boolean; onClo
       open={open}
       onClose={onClose}
       title="批量生成班级账号"
-      description="按“年级 + 班级区间”一键生成班级账号框架，学号自动生成，姓名标记为“信息待补全”，可后续在账号列表补充。"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -729,7 +726,7 @@ function ImportModal({ open, onClose, onCreated }: { open: boolean; onClose: () 
       onClose={onClose}
       wide
       title="表格导入团支书账号"
-      description="支持 .xlsx / .csv，自动识别表头（学号、姓名、年级、班级）；缺漏字段会在预览表高亮，可直接补充或勾选“信息待补全”先行建号。"
+      description="支持 .xlsx / .csv，需包含学号、姓名、年级、班级列"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>

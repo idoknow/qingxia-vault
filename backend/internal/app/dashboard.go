@@ -37,7 +37,8 @@ func (a *App) dashboardOverview(c *gin.Context) {
 		a.DB.Model(&model.User{}).Where("role = ?", role).Count(&n)
 		return n
 	}
-	var classCount, gradeCount, taskCount, activeTasks, fileCount, trashCount int64
+	var classCount, gradeCount, taskCount, activeTasks, fileCount, trashCount, accountCount int64
+	a.DB.Model(&model.User{}).Count(&accountCount)
 	a.DB.Table("users").Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive).
 		Select("count(DISTINCT (grade, class_name))").Scan(&classCount)
 	a.DB.Model(&model.User{}).Where("role = ?", model.RoleSecretary).Distinct("grade").Count(&gradeCount)
@@ -59,7 +60,7 @@ func (a *App) dashboardOverview(c *gin.Context) {
 	response.OK(c, gin.H{
 		"org": gin.H{
 			"classes":       classCount,
-			"accounts":      roleCount(model.RoleSecretary) + roleCount(model.RoleCommittee) + roleCount(model.RoleSuperAdmin),
+			"accounts":      accountCount,
 			"grades":        gradeCount,
 			"committees":    roleCount(model.RoleCommittee),
 			"tasks":         taskCount,
@@ -160,7 +161,7 @@ func (a *App) listAuditLogs(c *gin.Context) {
 		return
 	}
 	response.OK(c, gin.H{"items": logs, "page": gin.H{"page": page, "page_size": size, "total": total},
-		"retention_days": a.Cfg.AuditRetentionDays})
+		"retention_days": a.auditRetentionDays()})
 }
 
 func (a *App) auditLogDetail(c *gin.Context) {

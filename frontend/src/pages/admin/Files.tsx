@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Clipboard,
   Download,
+  Files as FilesIcon,
   File,
   FileImage,
   FileSpreadsheet,
@@ -14,6 +15,8 @@ import {
   FolderPlus,
   Home,
   Image,
+  LayoutGrid,
+  List,
   Lock,
   Move,
   Package,
@@ -38,12 +41,14 @@ import { SliderCaptcha } from '@/components/SliderCaptcha'
 import { TextField, PasswordField } from '@/components/Field'
 import { UploadPanel } from '@/features/upload/UploadPanel'
 import { MatchDrawer } from '@/features/files/MatchDrawer'
-import { useAuth } from '@/stores/auth'
 import type { FileItem, PageMeta, Task } from '@/lib/types'
 import ui from '@/components/ui.module.css'
 import styles from './Files.module.css'
 
 type ViewMode = 'flat' | 'class' | 'grade'
+type Layout = 'list' | 'grid'
+
+const LAYOUT_KEY = 'qx.files.layout'
 type GradeMode = 'files' | 'classes'
 
 const EXT_OPTIONS = ['', 'pdf', 'docx', 'xls', 'xlsx', 'jpg', 'png', 'zip', 'txt']
@@ -78,8 +83,12 @@ export function FilesPage() {
   const [captchaKey, setCaptchaKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [matchOpen, setMatchOpen] = useState(false)
+  const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'list'))
+  const [seqProgress, setSeqProgress] = useState<{ done: number; total: number } | null>(null)
 
-  const site = useAuth((s) => s.site)
+  useEffect(() => {
+    localStorage.setItem(LAYOUT_KEY, layout)
+  }, [layout])
   const tasksQuery = useQuery({
     queryKey: ['tasks-lite'],
     queryFn: () => api<{ items: Task[] }>('/api/tasks?page=1&page_size=100'),
@@ -231,11 +240,36 @@ export function FilesPage() {
     }
   }
 
+  // 逐个下载：按顺序为每个文件单独取一次性令牌并保存，间隔片刻避免浏览器拦截连续下载。
+  const downloadEach = async (ids: string[]) => {
+    const fileIds = ids.filter((id) => !items.some((i) => i.id === id && i.is_dir))
+    if (fileIds.length === 0) {
+      toast.error('请先选择文件')
+      return
+    }
+    if (seqProgress) return
+    let ok = 0
+    setSeqProgress({ done: 0, total: fileIds.length })
+    for (let i = 0; i < fileIds.length; i++) {
+      try {
+        await downloadFiles([fileIds[i]], 'single')
+        ok++
+      } catch {
+        /* 单个失败不阻断其余 */
+      }
+      setSeqProgress({ done: i + 1, total: fileIds.length })
+      if (i < fileIds.length - 1) await new Promise((r) => window.setTimeout(r, 400))
+    }
+    setSeqProgress(null)
+    if (ok === fileIds.length) toast.success(`已逐个下载 ${ok} 个文件`)
+    else toast.error(`已下载 ${ok} 个，${fileIds.length - ok} 个失败`)
+  }
+
   const doDelete = async () => {
     setBusy(true)
     try {
-      const res = await api<{ moved_to_trash: number }>('/api/files/delete', { method: 'POST', body: { ids: selected } })
-      toast.success(`${res.moved_to_trash} 项已移入回收站，可在 14 天内恢复`)
+      const res = await api<{ moved_to_trash: number; retention_days?: number }>('/api/files/delete', { method: 'POST', body: { ids: selected } })
+      toast.success(`${res.moved_to_trash} 项已移入回收站${res.retention_days ? `，可在 ${res.retention_days} 天内恢复` : ''}`)
       setDeleteOpen(false)
       resetSelection()
       refresh()
@@ -305,12 +339,12 @@ export function FilesPage() {
   const folderTarget = useMemo(() => {
     const inTaskContext = Boolean(taskId) || Boolean(folder?.task_id)
     if (inTaskContext) {
-      return { taskId: '', parentId: '', label: '文件根目录（与任务文件夹同级）' }
+      return { taskId: '', parentId: '', label: '文件根目录' }
     }
     if (folder) {
-      return { taskId: '', parentId: folder.id, label: `「${folder.name}」目录内` }
+      return { taskId: '', parentId: folder.id, label: folder.name }
     }
-    return { taskId: '', parentId: '', label: '文件根目录（与任务文件夹同级）' }
+    return { taskId: '', parentId: '', label: '文件根目录' }
   }, [taskId, folder])
 
   const doCreateFolder = async () => {
@@ -370,22 +404,56 @@ export function FilesPage() {
     }
   }
 
-  const fileIcon = (item: FileItem) => {
-    if (item.is_dir) return <Folder size={16} strokeWidth={1.6} />
+  const fileIcon = (item: FileItem, size = 16) => {
+    const props = { size, strokeWidth: 1.6 }
+    if (item.is_dir) return <Folder {...props} />
     const e = (item.ext || '').toLowerCase()
-    if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(e)) return <FileImage size={16} strokeWidth={1.6} />
-    if (['xls', 'xlsx', 'csv'].includes(e)) return <FileSpreadsheet size={16} strokeWidth={1.6} />
-    if (['txt', 'md'].includes(e)) return <FileText size={16} strokeWidth={1.6} />
-    if (e === 'pdf') return <FileText size={16} strokeWidth={1.6} />
-    if (['zip', 'rar', '7z'].includes(e)) return <Package size={16} strokeWidth={1.6} />
-    return <File size={16} strokeWidth={1.6} />
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(e)) return <FileImage {...props} />
+    if (['xls', 'xlsx', 'csv'].includes(e)) return <FileSpreadsheet {...props} />
+    if (['txt', 'md'].includes(e)) return <FileText {...props} />
+    if (e === 'pdf') return <FileText {...props} />
+    if (['zip', 'rar', '7z'].includes(e)) return <Package {...props} />
+    return <File {...props} />
   }
+
+  // 简要信息：班级 · 上传者 · 大小（不展示完整存放路径）
+  const fileMeta = (f: FileItem) =>
+    [(f.grade || '') + (f.class_name || ''), f.owner_name || '团委', formatBytes(f.size_bytes)].filter(Boolean).join(' · ')
+
+  const toggleAllVisible = (checked: boolean) => {
+    if (checked) setSelected(Array.from(new Set([...selected, ...visibleFiles.map((f) => f.id)])))
+    else setSelected(selected.filter((id) => !visibleFiles.some((f) => f.id === id)))
+  }
+
+  const fileActions = (f: FileItem) => (
+    <div className={styles.actions}>
+      <IconButton size="sm" label="下载" icon={<Download size={14} />} onClick={() => void downloadSelected([f.id])} />
+      <IconButton
+        size="sm"
+        label="重命名"
+        icon={<Pencil size={14} />}
+        onClick={() => {
+          setRenameTarget(f)
+          setRenameValue(f.name)
+        }}
+      />
+      <IconButton
+        size="sm"
+        label="移动"
+        icon={<Move size={14} />}
+        onClick={() => {
+          setMoveTarget(f)
+          setMoveDest(f.parent_id ?? '')
+        }}
+      />
+      <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => { setSelected([f.id]); setDeleteOpen(true) }} />
+    </div>
+  )
 
   return (
     <>
       <PageHeader
         title="文件管理器"
-        subtitle={`${site.school_name} · 根目录按任务分文件夹 · 物理路径按 任务/班级 落盘，视图切换不移动任何文件`}
         actions={
           <>
             <Button size="sm" variant="secondary" icon={<ScanSearch size={14} />} disabled={!taskId} onClick={() => setMatchOpen(true)}>
@@ -410,12 +478,6 @@ export function FilesPage() {
           </>
         }
       />
-
-      {!taskId && (
-        <div className={ui.hint} style={{ marginBottom: 12 }}>
-          根目录按任务分文件夹展示，点击任务文件夹进入该任务的文件视图。
-        </div>
-      )}
 
       <div className={styles.toolbar} hidden={!taskId}>
         <Segmented<ViewMode>
@@ -457,9 +519,14 @@ export function FilesPage() {
           options={EXT_OPTIONS.map((o) => ({ value: o, label: o ? `.${o}` : '全部格式' }))}
         />
         <div className={styles.toolbarRight}>
-          <Button size="sm" variant="secondary" icon={<Download size={14} />} onClick={() => void downloadSelected(selected)}>
-            下载 {selected.length > 0 ? `(${selected.length})` : ''}
+          <Button size="sm" variant="secondary" icon={<Download size={14} />} disabled={selected.length === 0} onClick={() => void downloadSelected(selected)}>
+            {selected.length > 1 ? '打包下载' : '下载'}
           </Button>
+          {selected.length > 1 && (
+            <Button size="sm" variant="secondary" icon={<FilesIcon size={14} />} loading={!!seqProgress} onClick={() => void downloadEach(selected)}>
+              {seqProgress ? `逐个下载 ${seqProgress.done}/${seqProgress.total}` : '逐个下载'}
+            </Button>
+          )}
           <Button size="sm" variant="secondary" icon={<Lock size={14} />} disabled={selected.length === 0} onClick={() => setEncryptOpen(true)}>
             加密打包
           </Button>
@@ -502,9 +569,7 @@ export function FilesPage() {
                 ]}
               />
             </>
-          ) : (
-            <span className={ui.muted} style={{ fontSize: 12 }}>按年级聚合展示，点开年级后可切换查看全部文件或班级文件夹。</span>
-          )}
+          ) : null}
         </div>
       )}
 
@@ -550,14 +615,13 @@ export function FilesPage() {
           )}
           {folderChain.map((f, index) => {
             const isCurrent = index === folderChain.length - 1
-            const fullPath = f.logical_path || f.name
             return (
               <span key={f.id} className={styles.crumbPart}>
                 <span className={styles.sep}>/</span>
                 {isCurrent ? (
-                  <span className={styles.crumbCurrent} title={fullPath}>{f.name}</span>
+                  <span className={styles.crumbCurrent} title={f.name}>{f.name}</span>
                 ) : (
-                  <button className={styles.crumbBtn} title={fullPath} onClick={() => goToFolder(f)}>
+                  <button className={styles.crumbBtn} title={f.name} onClick={() => goToFolder(f)}>
                     {f.name}
                   </button>
                 )}
@@ -565,10 +629,15 @@ export function FilesPage() {
             )
           })}
         </div>
-        {!atRoot && (
-          <span className={styles.pathHint} title={folder ? folder.logical_path : currentTask?.title}>
-            {folder ? folder.logical_path : currentTask?.title ? `${currentTask.title}` : ''}
-          </span>
+        {visibleFiles.length > 0 && (
+          <div className={styles.layoutToggle} role="group" aria-label="显示方式">
+            <button type="button" aria-pressed={layout === 'list'} title="列表" onClick={() => setLayout('list')}>
+              <List size={14} />
+            </button>
+            <button type="button" aria-pressed={layout === 'grid'} title="网格" onClick={() => setLayout('grid')}>
+              <LayoutGrid size={14} />
+            </button>
+          </div>
         )}
       </div>
 
@@ -581,7 +650,7 @@ export function FilesPage() {
                   <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
                   <span className={styles.folderMeta}>
                     <span className={styles.folderName}>{f.name}</span>
-                    <span className={styles.folderSub}>{f.file_count ?? 0} 份文件 · 根目录文件夹</span>
+                    <span className={styles.folderSub}>{f.file_count ?? 0} 份文件</span>
                   </span>
                   <ChevronLeft size={14} style={{ transform: 'rotate(180deg)', color: 'var(--color-text-muted)' }} />
                 </button>
@@ -621,7 +690,12 @@ export function FilesPage() {
         <div className={styles.selectionBar}>
           <span>已选择 {selected.length} 项</span>
           <div className={styles.selectionActions}>
-            <button onClick={() => void downloadSelected(selected)}>打包下载</button>
+            <button onClick={() => void downloadSelected(selected)}>{selected.length > 1 ? '打包下载' : '下载'}</button>
+            {selected.length > 1 && (
+              <button onClick={() => void downloadEach(selected)} disabled={!!seqProgress}>
+                {seqProgress ? `逐个下载中 ${seqProgress.done}/${seqProgress.total}` : '逐个下载'}
+              </button>
+            )}
             <button onClick={() => setSelected(visibleFiles.map((f) => f.id))}>全选文件</button>
             <button onClick={resetSelection}>取消选择</button>
           </div>
@@ -636,7 +710,8 @@ export function FilesPage() {
         <EmptyState
           icon={<Image size={26} strokeWidth={1.4} />}
           title="这里还没有文件"
-          hint={rootFolderId ? '点击右上角「上传文件」把材料放入这个根目录文件夹。' : '支持拖拽批量上传、分块加密与断点续传；团委上传的补充文件会归入任务公共目录。'}
+          hint="点击右上角「上传文件」添加材料"
+
         />
       )}
 
@@ -672,85 +747,88 @@ export function FilesPage() {
 
       {visibleFiles.length > 0 && (
         <>
-          <div className={ui.tableWrap}>
-            <table className={ui.table}>
-              <thead>
-                <tr>
-                  <th style={{ width: 38 }}>
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={(e) => {
-                        if (e.target.checked) setSelected(Array.from(new Set([...selected, ...visibleFiles.map((f) => f.id)])))
-                        else setSelected(selected.filter((id) => !visibleFiles.some((f) => f.id === id)))
-                      }}
-                    />
-                  </th>
-                  <th>文件</th>
-                  <th>班级</th>
-                  <th>上传者</th>
-                  <th>大小</th>
-                  <th>上传时间</th>
-                  <th style={{ textAlign: 'right', width: 130 }}>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleFiles.map((f) => (
-                  <tr key={f.id}>
-                    <td>
-                      <input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleSelect(f.id)} />
-                    </td>
-                    <td>
-                      <div className={styles.nameCell}>
-                        <span className={styles.fileIcon}>{fileIcon(f)}</span>
-                        <span className={styles.nameText}>
-                          <button className={styles.link} onClick={() => setPreview(f)} title={f.name}>
-                            {f.name}
-                          </button>
-                          <span className={styles.subText} title={f.logical_path}>
-                            {f.logical_path || '—'}
-                          </span>
-                        </span>
-                      </div>
-                    </td>
-                    <td className={ui.nowrap} style={{ fontSize: 12 }}>
-                      {(f.grade || '') + (f.class_name || '') || '—'}
-                    </td>
-                    <td className={ui.nowrap} style={{ fontSize: 12 }}>
-                      {f.owner_name || '团委'}
-                      {f.owner_student_no ? <div style={{ fontSize: 10.5, color: 'var(--color-text-muted)' }}>{f.owner_student_no}</div> : null}
-                    </td>
-                    <td className={ui.nowrap} style={{ fontSize: 12 }}>{formatBytes(f.size_bytes)}</td>
-                    <td className={ui.nowrap} style={{ fontSize: 12 }}>{formatDateTime(f.created_at)}</td>
-                    <td>
-                      <div className={styles.actions}>
-                        <IconButton size="sm" label="下载" icon={<Download size={14} />} onClick={() => void downloadSelected([f.id])} />
-                        <IconButton
-                          size="sm"
-                          label="重命名"
-                          icon={<Pencil size={14} />}
-                          onClick={() => {
-                            setRenameTarget(f)
-                            setRenameValue(f.name)
-                          }}
-                        />
-                        <IconButton
-                          size="sm"
-                          label="移动"
-                          icon={<Move size={14} />}
-                          onClick={() => {
-                            setMoveTarget(f)
-                            setMoveDest(f.parent_id ?? '')
-                          }}
-                        />
-                        <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => { setSelected([f.id]); setDeleteOpen(true) }} />
-                      </div>
-                    </td>
+          {layout === 'list' ? (
+            <div className={ui.tableWrap}>
+              <table className={cx(ui.table, styles.fileTable)}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 38 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="全选"
+                        checked={allSelected}
+                        onChange={(e) => toggleAllVisible(e.target.checked)}
+                      />
+                    </th>
+                    <th>文件</th>
+                    <th className={styles.colClass}>班级</th>
+                    <th className={styles.colOwner}>上传者</th>
+                    <th className={styles.colSize}>大小</th>
+                    <th className={styles.colTime}>上传时间</th>
+                    <th style={{ textAlign: 'right', width: 130 }}>操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visibleFiles.map((f) => (
+                    <tr key={f.id} className={cx(selected.includes(f.id) && styles.rowSelected)}>
+                      <td>
+                        <input type="checkbox" aria-label={`选择 ${f.name}`} checked={selected.includes(f.id)} onChange={() => toggleSelect(f.id)} />
+                      </td>
+                      <td>
+                        <div className={styles.nameCell}>
+                          <span className={styles.fileIcon}>{fileIcon(f)}</span>
+                          <span className={styles.nameText}>
+                            <button className={styles.link} onClick={() => setPreview(f)} title={f.name}>
+                              {f.name}
+                            </button>
+                            <span className={styles.subTextMobile}>{fileMeta(f)}</span>
+                          </span>
+                        </div>
+                      </td>
+                      <td className={cx(ui.nowrap, styles.colClass)} style={{ fontSize: 12 }}>
+                        {(f.grade || '') + (f.class_name || '') || '—'}
+                      </td>
+                      <td className={cx(ui.nowrap, styles.colOwner)} style={{ fontSize: 12 }}>
+                        {f.owner_name || '团委'}
+                      </td>
+                      <td className={cx(ui.nowrap, styles.colSize)} style={{ fontSize: 12 }}>{formatBytes(f.size_bytes)}</td>
+                      <td className={cx(ui.nowrap, styles.colTime)} style={{ fontSize: 12 }}>{formatDateTime(f.created_at)}</td>
+                      <td>{fileActions(f)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <>
+              <label className={styles.gridSelectAll}>
+                <input type="checkbox" checked={allSelected} onChange={(e) => toggleAllVisible(e.target.checked)} />
+                全选本页文件
+              </label>
+              <div className={styles.fileGrid}>
+                {visibleFiles.map((f) => {
+                  const checked = selected.includes(f.id)
+                  return (
+                    <div key={f.id} className={cx(styles.fileCard, checked && styles.fileCardSelected)}>
+                      <input
+                        type="checkbox"
+                        className={styles.fileCardCheck}
+                        aria-label={`选择 ${f.name}`}
+                        checked={checked}
+                        onChange={() => toggleSelect(f.id)}
+                      />
+                      <button className={styles.fileCardBody} onClick={() => setPreview(f)} title={f.name}>
+                        <span className={styles.fileCardIcon}>{fileIcon(f, 26)}</span>
+                        <span className={styles.fileCardName}>{f.name}</span>
+                        <span className={styles.fileCardMeta}>{fileMeta(f)}</span>
+                      </button>
+                      <div className={styles.fileCardActions}>{fileActions(f)}</div>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          )}
           {total > 50 && (
             <Pagination page={page} pageSize={50} total={total} onChange={setPage} />
           )}
@@ -766,7 +844,7 @@ export function FilesPage() {
         onClose={() => setUploadOpen(false)}
         wide
         title="上传文件"
-        description={folder ? `目标目录：${folder.name}` : '未进入具体文件夹时，团委上传的文件将归入任务公共目录 _committee_custom。'}
+        description={folder ? `上传到：${folder.name}` : currentTask ? `上传到：${currentTask.title}` : undefined}
       >
         {(taskId || folder) && (
           <UploadPanel
@@ -782,7 +860,7 @@ export function FilesPage() {
         open={folderModal}
         onClose={() => setFolderModal(false)}
         title="新建文件夹"
-        description={`将在 ${folderTarget.label} 创建；不会改变任务自身的目录结构与已有文件。`}
+        description={`位置：${folderTarget.label}`}
         footer={
           <>
             <Button variant="secondary" onClick={() => setFolderModal(false)}>取消</Button>
@@ -805,7 +883,6 @@ export function FilesPage() {
         }
       >
         <TextField label="新名称" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus />
-        <div className={ui.hint} style={{ marginTop: 8 }}>扩展名将参与安全白名单校验，请勿改为可执行文件后缀。</div>
       </Modal>
 
       <Modal
@@ -827,16 +904,15 @@ export function FilesPage() {
           mobileTitle="移动到"
           options={[
             { value: '', label: '请选择目标文件夹' },
-            ...(foldersQuery.data?.items ?? []).map((f) => ({ value: f.id, label: f.logical_path || f.name })),
+            ...(foldersQuery.data?.items ?? []).map((f) => ({ value: f.id, label: shortFolderLabel(f) })),
           ]}
         />
-        <div className={ui.hint} style={{ marginTop: 8 }}>移动仅更新数据库中的虚拟目录结构与逻辑路径，不改变加密文件的实际落盘位置。</div>
       </Modal>
 
       <ConfirmDialog
         open={deleteOpen}
         title="移入回收站？"
-        description={`所选 ${selected.length} 项将移入回收站，保留 14 天后自动彻底删除；期间可在回收站一键恢复。`}
+        description={`所选 ${selected.length} 项将移入回收站，保留期内可在回收站恢复。`}
         confirmText="移入回收站"
         danger
         loading={busy}
@@ -848,7 +924,6 @@ export function FilesPage() {
         open={encryptOpen}
         onClose={() => setEncryptOpen(false)}
         title="加密打包下载"
-        description="服务端使用 AES-256 加密生成受密码保护的 ZIP（7-Zip / WinRAR / Bandizip 可直接解压），导出流转后可安全外发。"
         footer={
           <>
             <Button variant="secondary" onClick={() => setEncryptOpen(false)}>取消</Button>
@@ -873,6 +948,13 @@ export function FilesPage() {
       </Modal>
     </>
   )
+}
+
+/** 移动目标只显示「上级 / 名称」两级，不展示完整存放路径。 */
+function shortFolderLabel(f: FileItem): string {
+  const parts = (f.logical_path || '').split('/').filter(Boolean)
+  if (parts.length >= 2) return parts.slice(-2).join(' / ')
+  return f.name
 }
 
 function moveRootId(items: FileItem[], folders?: FileItem[]): string {

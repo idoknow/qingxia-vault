@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarClock, CheckCircle2, ClipboardList, Clock, LogOut } from 'lucide-react'
 import { api } from '@/lib/api'
-import { countdownText, formatDateTime, remainText } from '@/lib/format'
+import { countdownText, formatDateTime, remainText, ROLE_LABEL } from '@/lib/format'
 import { useAuth } from '@/stores/auth'
 import { toast } from '@/stores/ui'
 import { Pill } from '@/components/Common'
@@ -65,13 +65,12 @@ export function WorkbenchPage() {
           <div className={styles.mark}>{site.logo_path ? <img src={`/api/media/logo?v=${site.logo_path}`} alt="校徽" /> : <span>青</span>}</div>
           <div style={{ minWidth: 0 }}>
             <div className={styles.school}>{site.school_name}</div>
-            <div className={styles.tagline}>QingXia · 团支书工作台</div>
+            <div className={styles.tagline}>{ROLE_LABEL[user?.role ?? ''] ?? ''}</div>
           </div>
         </div>
         <div className={styles.topRight}>
           <span className={styles.session}>会话 {tip}</span>
           <div className={styles.user}>
-            <span className={styles.avatar}>{(user?.name || '团').slice(0, 1)}</span>
             <span>{user?.grade}{user?.class_name} · {user?.name}</span>
           </div>
           <button className={styles.iconBtn} onClick={() => void logout()} aria-label="退出登录" title="退出登录">
@@ -82,10 +81,7 @@ export function WorkbenchPage() {
 
       <main className={styles.container}>
         <div className={styles.hero}>
-          <h1 className={styles.heroTitle}>{user?.grade}{user?.class_name}，欢迎回来</h1>
-          <p className={styles.heroSub}>
-            请在截止时间前上传本班材料并点击“完成任务”。所有文件静态加密存储，上传过程支持断点续传。
-          </p>
+          <h1 className={styles.heroTitle}>{user?.name || user?.student_no}，欢迎回来</h1>
         </div>
 
         {query.isLoading && <div className={styles.emptyWrap}>正在加载任务…</div>}

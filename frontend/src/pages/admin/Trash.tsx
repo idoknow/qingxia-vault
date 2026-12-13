@@ -33,7 +33,6 @@ export function TrashPage() {
 
   const items = query.data?.items ?? []
   const allSelected = items.length > 0 && items.every((i) => selected.includes(i.id))
-  const retention = query.data?.retention_days ?? 14
 
   const doRestore = async () => {
     setBusy(true)
@@ -74,7 +73,6 @@ export function TrashPage() {
     <>
       <PageHeader
         title="回收站"
-        subtitle={`文件删除后默认保留 ${retention} 天，每日 02:00 自动清理；恢复时若原目录已被移除将自动重建。`}
         actions={
           <>
             <Button size="sm" variant="secondary" icon={<RotateCcw size={14} />} disabled={selected.length === 0} onClick={() => setRestoreOpen(true)}>

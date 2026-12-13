@@ -10,7 +10,7 @@ import (
 	"github.com/idoknow/qingxia-vault/backend/internal/model"
 )
 
-// StartJobs 注册定时清理任务：回收站 14 天、审计日志 7 天、过期上传会话。
+// StartJobs 注册定时清理任务：回收站与审计日志按网站管理中的保留天数清理，并清理过期上传会话。
 func (a *App) StartJobs(ctx context.Context) {
 	c := cron.New(cron.WithLocation(time.Local))
 	if _, err := c.AddFunc("0 2 * * *", a.purgeExpired); err != nil {
@@ -31,7 +31,7 @@ func (a *App) StartJobs(ctx context.Context) {
 
 func (a *App) purgeExpired() {
 	start := time.Now()
-	trashBefore := start.AddDate(0, 0, -a.Cfg.TrashRetentionDays)
+	trashBefore := start.AddDate(0, 0, -a.trashRetentionDays())
 	var expired []model.FileNode
 	a.DB.Where("is_deleted = true AND deleted_at IS NOT NULL AND deleted_at <= ?", trashBefore).Find(&expired)
 	purgedFiles := 0
@@ -51,7 +51,7 @@ func (a *App) purgeExpired() {
 	// 清理仅剩的空目录/文件夹记录。
 	a.DB.Where("is_deleted = true AND is_dir = true AND deleted_at <= ?", trashBefore).Delete(&model.FileNode{})
 
-	logBefore := start.AddDate(0, 0, -a.Cfg.AuditRetentionDays)
+	logBefore := start.AddDate(0, 0, -a.auditRetentionDays())
 	logRes := a.DB.Where("created_at <= ?", logBefore).Delete(&model.AuditLog{})
 
 	sessionBefore := start.Add(-24 * time.Hour)

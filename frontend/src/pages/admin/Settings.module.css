@@ -1,8 +1,14 @@
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 .card {
   border: 1px solid var(--color-border-default);
@@ -13,19 +19,33 @@
 .cardTitle {
   font-size: 13.5px;
   font-weight: 600;
+  margin-bottom: 12px;
+}
+.switchRow .cardTitle {
   margin-bottom: 4px;
 }
-.cardDesc {
+.muted {
   font-size: 11.5px;
   color: var(--color-text-muted);
   line-height: 1.7;
-  margin-bottom: 16px;
+}
+.inlineForm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.inlineForm > label {
+  flex: 1 1 220px;
+}
+.nameInput {
+  width: 100%;
 }
 .logoRow {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .logoPreview {
   width: 84px;
@@ -45,44 +65,73 @@
   background: #fff;
 }
 .logoHint {
+  margin-top: 8px;
   font-size: 11.5px;
   color: var(--color-text-muted);
-  line-height: 1.7;
 }
-.policy {
+.switchRow {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: #d4d4d8;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+.switch[data-on='true'] {
+  background: var(--color-bg-inverse);
+}
+.switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--color-bg-inverse);
+  outline-offset: 2px;
+}
+.switchKnob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease;
+}
+.switch[data-on='true'] .switchKnob {
+  transform: translateX(18px);
+}
+.daysGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.policyItem {
+.cardFoot {
+  margin-top: 14px;
   display: flex;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.7;
-}
-.badge {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-bg-inverse);
-  margin-top: 7px;
-  flex-shrink: 0;
-}
-.env {
-  margin-top: 18px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
-  font-size: 11.5px;
-  color: var(--color-text-secondary);
-  line-height: 1.85;
-  font-family: var(--font-mono);
-  word-break: break-all;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 @media (max-width: 1000px) {
   .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 480px) {
+  .daysGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -232,7 +232,6 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       onClose={onClose}
       wide
       title={editing ? '编辑收集任务' : '发布收集任务'}
-      description="任务创建后自动建立存储目录与班级文件夹；已上传文件不受范围调整影响。"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>

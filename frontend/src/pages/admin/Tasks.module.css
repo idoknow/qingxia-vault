@@ -79,3 +79,79 @@
     width: 100%;
   }
 }
+
+/* 手机端：表格改为卡片，每个任务一张卡 */
+@media (max-width: 760px) {
+  .taskTableWrap {
+    border: none;
+    background: transparent;
+    overflow: visible;
+  }
+  .taskTable thead {
+    display: none;
+  }
+  .taskTable,
+  .taskTable tbody {
+    display: block;
+  }
+  .taskTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title status'
+      'time time'
+      'progress progress'
+      'files actions';
+    gap: 8px 12px;
+    padding: 14px;
+    margin-bottom: 10px;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    background: #fff;
+  }
+  .taskTable tbody tr:hover {
+    background: #fff;
+  }
+  .taskTable tbody td {
+    display: block;
+    padding: 0;
+    border: none;
+    min-width: 0;
+  }
+  .taskTable tbody td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .cTitle {
+    grid-area: title;
+  }
+  .cStatus {
+    grid-area: status;
+    justify-self: end;
+  }
+  .cTime {
+    grid-area: time;
+    white-space: normal !important;
+  }
+  .cTime > div {
+    display: inline;
+  }
+  .cTime > div + div::before {
+    content: ' ';
+  }
+  .cProgress {
+    grid-area: progress;
+  }
+  .cFiles {
+    grid-area: files;
+    align-self: center;
+    font-size: 12px;
+  }
+  .cActions {
+    grid-area: actions;
+    align-self: center;
+  }
+  .titleLink {
+    white-space: normal;
+    word-break: break-word;
+  }
+}

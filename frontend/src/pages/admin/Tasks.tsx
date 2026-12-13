@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { ClipboardList, Pencil, Search, Trash2, XCircle } from 'lucide-react'
+import { cx } from '@/lib/cx'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -38,7 +39,7 @@ export function TasksPage() {
   const closeTask = useMutation({
     mutationFn: (id: string) => api(`/api/tasks/${id}/close`, { method: 'POST' }),
     onSuccess: () => {
-      toast.success('任务已结束，团支书将无法继续上传')
+      toast.success('任务已结束，参与成员将无法继续上传')
       void qc.invalidateQueries({ queryKey: ['tasks'] })
       setClosing(null)
     },
@@ -60,7 +61,6 @@ export function TasksPage() {
     <>
       <PageHeader
         title="收集任务"
-        subtitle="发布、编辑与结束文件收集任务，任务目录自动与存储引擎联动"
         actions={
           <>
             <Button
@@ -110,8 +110,8 @@ export function TasksPage() {
         </span>
       </div>
 
-      <div className={ui.tableWrap}>
-        <table className={ui.table}>
+      <div className={cx(ui.tableWrap, styles.taskTableWrap)}>
+        <table className={cx(ui.table, styles.taskTable)}>
           <thead>
             <tr>
               <th>任务</th>
@@ -134,7 +134,7 @@ export function TasksPage() {
                   <EmptyState
                     icon={<ClipboardList size={26} strokeWidth={1.4} />}
                     title="还没有收集任务"
-                    hint="发布任务后，系统会自动为每个参与班级建立加密存储目录，团支书登录即可上传。"
+                    hint="发布后参与成员登录即可上传"
                     action={
                       <Button variant="primary" size="sm" onClick={() => setFormOpen(true)}>
                         发布第一个任务
@@ -149,7 +149,7 @@ export function TasksPage() {
               const ended = task.status !== 'active'
               return (
                 <tr key={task.id}>
-                  <td>
+                  <td className={styles.cTitle}>
                     <div className={styles.titleCell}>
                       <Link to={`/app/tasks/${task.id}`} className={styles.titleLink}>
                         {task.title}
@@ -160,11 +160,11 @@ export function TasksPage() {
                       </div>
                     </div>
                   </td>
-                  <td className={ui.nowrap}>
+                  <td className={cx(ui.nowrap, styles.cTime)} data-label="时间">
                     <div style={{ fontSize: 12 }}>{formatDateTime(task.start_time)}</div>
                     <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>至 {formatDateTime(task.end_time)}</div>
                   </td>
-                  <td>
+                  <td className={styles.cProgress} data-label="完成度">
                     <div className={styles.progressCell}>
                       <div className={styles.progressTrack}>
                         <div className={styles.progressBar} style={{ width: `${pct}%` }} />
@@ -174,14 +174,14 @@ export function TasksPage() {
                       </span>
                     </div>
                   </td>
-                  <td className={ui.nowrap}>
+                  <td className={cx(ui.nowrap, styles.cFiles)} data-label="文件">
                     {task.stats.file_count} 份
                     <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
                       进行中 {task.stats.in_progress} · 未开始 {task.stats.not_started}
                     </div>
                   </td>
-                  <td>{ended ? <Pill>已结束</Pill> : task.closed_for_upload ? <Pill tone="warn">已截止</Pill> : <Pill tone="dark">进行中</Pill>}</td>
-                  <td>
+                  <td className={styles.cStatus}>{ended ? <Pill>已结束</Pill> : task.closed_for_upload ? <Pill tone="warn">已截止</Pill> : <Pill tone="dark">进行中</Pill>}</td>
+                  <td className={styles.cActions}>
                     <div className={styles.actions}>
                       <IconButton
                         size="sm"
@@ -221,7 +221,7 @@ export function TasksPage() {
         title="结束收集任务？"
         description={
           <>
-            结束后 <strong>{closing?.title}</strong> 下的团支书将无法继续上传文件，已上传文件与统计结果保留。该操作可随时通过重新发布任务恢复。
+            结束后 <strong>{closing?.title}</strong> 的参与成员将无法继续上传文件，已上传文件与统计结果保留。该操作可随时通过重新发布任务恢复。
           </>
         }
         confirmText="结束任务"
@@ -236,7 +236,7 @@ export function TasksPage() {
         title="删除收集任务？"
         description={
           <>
-            任务将被归档，其下所有文件会转入回收站（保留 {14} 天）。归档后任务不再出现在列表与团支书工作台。
+            任务将被归档，其下所有文件会转入回收站。归档后任务不再出现在列表与成员工作台。
           </>
         }
         confirmText="删除任务"

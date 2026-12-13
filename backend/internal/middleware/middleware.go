@@ -65,8 +65,8 @@ func ClientEnvMiddleware() gin.HandlerFunc {
 	}
 }
 
-// SecurityHeaders 设置基础安全响应头。
-func SecurityHeaders(cfg *config.Config) gin.HandlerFunc {
+// SecurityHeaders 设置基础安全响应头。httpsForced 返回当前是否强制 HTTPS（网站管理可在线切换）。
+func SecurityHeaders(httpsForced func() bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.Writer.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -74,28 +74,37 @@ func SecurityHeaders(cfg *config.Config) gin.HandlerFunc {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-XSS-Protection", "1; mode=block")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		if cfg.EnforceTLS {
+		if httpsForced() {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 		c.Next()
 	}
 }
 
-// RequireTLS 在强制 TLS 时拒绝明文请求（反向代理需传递 X-Forwarded-Proto）。
-func RequireTLS(cfg *config.Config) gin.HandlerFunc {
+// RequestIsHTTPS 判断请求是否经由 HTTPS 到达（反向代理需传递 X-Forwarded-Proto）。
+func RequestIsHTTPS(c *gin.Context) bool {
+	proto := strings.ToLower(strings.TrimSpace(strings.Split(c.GetHeader("X-Forwarded-Proto"), ",")[0]))
+	if proto == "" {
+		if c.Request.TLS != nil {
+			return true
+		}
+		return false
+	}
+	return proto == "https"
+}
+
+// RequireTLS 在强制 HTTPS 时处理明文请求：GET/HEAD 301 跳转到 https，其余拒绝。
+// 健康检查不受影响，避免容器探针被误伤。
+func RequireTLS(httpsForced func() bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if cfg.EnforceTLS {
-			proto := c.GetHeader("X-Forwarded-Proto")
-			if proto == "" {
-				proto = "http"
-				if c.Request.TLS != nil {
-					proto = "https"
-				}
-			}
-			if proto != "https" {
-				c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{"error": "必须使用 HTTPS 访问"})
+		if httpsForced() && !RequestIsHTTPS(c) && c.Request.URL.Path != "/api/health" {
+			if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+				c.Redirect(http.StatusMovedPermanently, "https://"+c.Request.Host+c.Request.URL.RequestURI())
+				c.Abort()
 				return
 			}
+			c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{"error": "必须使用 HTTPS 访问"})
+			return
 		}
 		c.Next()
 	}
