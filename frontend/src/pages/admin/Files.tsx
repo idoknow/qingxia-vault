@@ -77,6 +77,7 @@ export function FilesPage() {
   const [moveSearch, setMoveSearch] = useState('')
   const [moveDest, setMoveDest] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteFolder, setDeleteFolder] = useState<FileItem | null>(null)
   const [encryptOpen, setEncryptOpen] = useState(false)
   const [zipPassword, setZipPassword] = useState('')
   const [zipTicket, setZipTicket] = useState('')
@@ -285,9 +286,12 @@ export function FilesPage() {
   const doDelete = async () => {
     setBusy(true)
     try {
-      const res = await api<{ moved_to_trash: number; retention_days?: number }>('/api/files/delete', { method: 'POST', body: { ids: selected } })
+      const res = await api<{ moved_to_trash: number; retention_days?: number }>('/api/files/delete', { method: 'POST', body: { ids: deleteFolder ? [deleteFolder.id] : selected } })
+      if (!res.moved_to_trash) throw new Error('未删除任何项目，请刷新后重试')
       toast.success(`${res.moved_to_trash} 项已移入回收站${res.retention_days ? `，可在 ${res.retention_days} 天内恢复` : ''}`)
       setDeleteOpen(false)
+      if (deleteFolder) goParent()
+      setDeleteFolder(null)
       resetSelection()
       refresh()
     } catch (err) {
@@ -492,6 +496,11 @@ export function FilesPage() {
             <Button size="sm" variant="secondary" icon={<FolderPlus size={14} />} onClick={() => setFolderModal(true)}>
               新建文件夹
             </Button>
+            {folder && !folder.aggregate && folder.kind !== 'task_root' && (
+              <Button size="sm" variant="danger" icon={<Trash2 size={14} />} onClick={() => setDeleteFolder(folder)}>
+                删除文件夹
+              </Button>
+            )}
             <Button
               size="sm"
               variant="primary"
@@ -693,9 +702,8 @@ export function FilesPage() {
       )}
 
       {(taskId || rootFolderId) && selected.length > 0 && (
-        <div className={styles.selectionBar}>
-          <span>已选择 {selected.length} 项</span>
-          <div className={styles.selectionActions}>
+        <>
+          <div className={cx(styles.toolbar, styles.selectionActions)} role="group" aria-label="批量文件操作">
             <button onClick={() => void downloadEach(selected)} disabled={!!seqProgress || busy}>
               {seqProgress ? `批量下载 ${seqProgress.done}/${seqProgress.total}` : '批量下载'}
             </button>
@@ -704,9 +712,15 @@ export function FilesPage() {
             <button disabled={busy} onClick={() => { setClipboard({ ids: [...selected], count: selected.length }); toast.info('已复制，请进入目标目录后粘贴') }}>复制</button>
             <button disabled={busy} onClick={() => setDeleteOpen(true)}>删除</button>
             <button disabled={busy} onClick={() => openMove([...selected])}>移动</button>
-            <button disabled={busy || !!seqProgress} onClick={resetSelection}>取消多选</button>
           </div>
-        </div>
+          <div className={styles.selectionBar}>
+            <span>已选择 {selected.length} 项</span>
+            <div className={styles.selectionActions}>
+              <button disabled={busy || !!seqProgress} onClick={() => toggleAllVisible(true)}>全选</button>
+              <button disabled={busy || !!seqProgress} onClick={resetSelection}>取消多选</button>
+            </div>
+          </div>
+        </>
       )}
 
       {filesQuery.isLoading && (
@@ -917,13 +931,13 @@ export function FilesPage() {
       </Modal>
 
       <ConfirmDialog
-        open={deleteOpen}
+        open={deleteOpen || Boolean(deleteFolder)}
         title="移入回收站？"
-        description={`所选 ${selected.length} 项将移入回收站，保留期内可在回收站恢复。`}
+        description={deleteFolder ? `文件夹「${deleteFolder.name}」及其全部子文件夹和文件将移入回收站，保留期内可恢复。` : `所选 ${selected.length} 项将移入回收站，保留期内可在回收站恢复。`}
         confirmText="移入回收站"
         danger
         loading={busy}
-        onCancel={() => setDeleteOpen(false)}
+        onCancel={() => { setDeleteOpen(false); setDeleteFolder(null) }}
         onConfirm={() => void doDelete()}
       />
 

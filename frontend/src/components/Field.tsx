@@ -89,7 +89,7 @@ export function SelectField({
   ariaLabel?: string
 }) {
   return (
-    <label className={styles.field}>
+    <div className={styles.field}>
       {label && <span className={cx(styles.label, required && styles.required)}>{label}</span>}
       <Select
         value={value}
@@ -103,7 +103,7 @@ export function SelectField({
         ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
       />
       {error ? <span className={styles.error}>{error}</span> : hint ? <span className={styles.hint}>{hint}</span> : null}
-    </label>
+    </div>
   )
 }
 
