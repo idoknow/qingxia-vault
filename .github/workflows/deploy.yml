@@ -66,7 +66,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           ssh -o BatchMode=yes -o ConnectTimeout=15 "root@$DEPLOY_HOST" \
-            'cd /opt/qingxia && docker compose -f stack.yml --env-file .env up -d --remove-orphans && docker image prune -f'
+            'cd /opt/qingxia && docker compose -f stack.yml --env-file .env up -d'
 
       # 注意：/api/health 受反自动化中间件保护，非浏览器 UA 会返回 403，
       # 因此这里检查首页能否正常返回（含站点标题），用它做冒烟更稳。

@@ -5,6 +5,8 @@
 #   2. 将本文件放入 /etc/nginx/conf.d/qingxia.conf 并替换域名与证书路径
 #   3. .env 中设置 QX_ENFORCE_TLS=true、QX_PUBLIC_BASE_URL=https://your.domain
 #   4. nginx -t && systemctl reload nginx
+# 安全边界：web 只允许由可信网关访问；网关必须覆盖客户端传入的
+# X-Forwarded-Proto。web 会保留该协议头，避免 TLS 在网关终止后被误判为 HTTP。
 
 server {
     listen 80;

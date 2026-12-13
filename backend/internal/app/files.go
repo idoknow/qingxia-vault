@@ -128,7 +128,7 @@ func (a *App) listFiles(c *gin.Context) {
 		a.listGradeContents(c, taskID, grade, c.Query("mode"), folderID)
 		return
 	case "class":
-		a.listClassFolders(c, taskID, folderID)
+		a.listClassAggregates(c, taskID)
 		return
 	}
 
@@ -193,6 +193,39 @@ func (a *App) listFiles(c *gin.Context) {
 	})
 }
 
+// Classes are upload metadata groups, not physical directories.
+func (a *App) listClassAggregates(c *gin.Context, taskID string) {
+	type row struct {
+		Grade     string
+		ClassName string
+		FileCount int64
+		SizeTotal int64
+	}
+	rows := []row{}
+	query := a.DB.Model(&model.FileNode{}).
+		Select("grade, class_name, count(*) as file_count, COALESCE(SUM(size_bytes),0) as size_total").
+		Where("is_dir = false AND is_deleted = false AND class_name <> ''")
+	if taskID != "" {
+		query = query.Where("task_id = ?", taskID)
+	}
+	if grade := c.Query("grade"); grade != "" {
+		query = query.Where("grade = ?", grade)
+	}
+	if err := query.Group("grade, class_name").Order("grade DESC, class_name ASC").Scan(&rows).Error; err != nil {
+		response.ServerError(c, "查询班级失败")
+		return
+	}
+	items := make([]fileItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, fileItem{
+			ID: "class:" + r.Grade + ":" + r.ClassName, Name: r.Grade + r.ClassName,
+			IsDir: true, Kind: "class_aggregate", Aggregate: true,
+			Grade: r.Grade, ClassName: r.ClassName, FileCount: r.FileCount, SizeTotal: r.SizeTotal,
+		})
+	}
+	response.OK(c, gin.H{"items": items, "view": "class"})
+}
+
 func (a *App) listGrades(c *gin.Context, taskID string) {
 	type row struct {
 		Grade      string `json:"grade"`
@@ -230,7 +263,7 @@ func (a *App) listGrades(c *gin.Context, taskID string) {
 
 func (a *App) listGradeContents(c *gin.Context, taskID, grade, mode, folderID string) {
 	if mode == "classes" {
-		a.listClassFolders(c, taskID, folderID, grade)
+		a.listClassAggregates(c, taskID)
 		return
 	}
 	q := a.DB.Model(&model.FileNode{}).Where("is_dir = false AND is_deleted = false AND grade = ?", grade)

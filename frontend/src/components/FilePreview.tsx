@@ -24,6 +24,11 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
   const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null)
   const canvasHost = useRef<HTMLDivElement | null>(null)
   const [downloading, setDownloading] = useState(false)
+  const [pdf, setPdf] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
+  const [pageNumber, setPageNumber] = useState(1)
+  const [zoom, setZoom] = useState(1)
+  const [rendering, setRendering] = useState(false)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (!file) return
@@ -33,6 +38,9 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
     setMessage('')
     setText('')
     setPdfData(null)
+    setPdf(null)
+    setPageNumber(1)
+    setZoom(1)
     setImageUrl('')
 
     const ext = (file.ext || '').toLowerCase()
@@ -72,46 +80,68 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [file])
+  }, [file, retry])
 
   useEffect(() => {
-    if (!pdfData || !canvasHost.current) return
+    if (!file || !pdfData) return
+    let cancelled = false
+    const task = pdfjsLib.getDocument({ data: pdfData.slice(0) })
+    void task.promise.then((doc) => {
+      if (!cancelled) setPdf(doc)
+    }).catch(() => {
+      if (!cancelled) {
+        setState('error')
+        setMessage('PDF 无法打开：文件可能损坏或需要密码，请下载后查看。')
+      }
+    })
+    return () => {
+      cancelled = true
+      void task.destroy()
+    }
+  }, [pdfData, file])
+
+  useEffect(() => {
+    if (!file || !pdf || !canvasHost.current) return
     let cancelled = false
     const host = canvasHost.current
     host.innerHTML = ''
+    let renderTask: pdfjsLib.RenderTask | undefined
+    setRendering(true)
     void (async () => {
       try {
-        const doc = await pdfjsLib.getDocument({ data: pdfData.slice(0) }).promise
-        const pages = Math.min(doc.numPages, 25)
-        for (let i = 1; i <= pages; i++) {
-          const page = await doc.getPage(i)
-          const viewport = page.getViewport({ scale: 1.35 })
+          const page = await pdf.getPage(pageNumber)
+          if (cancelled) return
+          const natural = page.getViewport({ scale: 1 })
+          const scale = Math.min(host.clientWidth || 600, 1200) / natural.width * zoom
+          const ratio = Math.min(window.devicePixelRatio || 1, 2)
+          const viewport = page.getViewport({ scale: scale * ratio })
           const canvas = document.createElement('canvas')
           canvas.width = viewport.width
           canvas.height = viewport.height
+          canvas.style.width = `${viewport.width / ratio}px`
+          canvas.style.height = `${viewport.height / ratio}px`
+          canvas.setAttribute('aria-label', `第 ${pageNumber} 页`)
           const ctx = canvas.getContext('2d')
-          if (!ctx) continue
+          if (!ctx) throw new Error('Canvas unavailable')
+          renderTask = page.render({ canvasContext: ctx, viewport })
+          await renderTask.promise
           if (cancelled) return
-          await page.render({ canvasContext: ctx, viewport }).promise
           host.appendChild(canvas)
-        }
-        if (doc.numPages > pages) {
-          const hint = document.createElement('div')
-          hint.className = styles.message
-          hint.textContent = `文档共 ${doc.numPages} 页，已渲染前 ${pages} 页，可下载查看完整内容。`
-          host.appendChild(hint)
-        }
       } catch {
         if (!cancelled) {
           setState('error')
           setMessage('PDF 渲染失败，可尝试下载后查看。')
         }
+      } finally {
+        if (!cancelled) setRendering(false)
       }
     })()
     return () => {
       cancelled = true
+      renderTask?.cancel()
+      host.innerHTML = ''
     }
-  }, [pdfData])
+  }, [pdf, pageNumber, zoom, file])
 
   const ext = (file?.ext || '').toLowerCase()
   const kind = ext === 'pdf' ? 'pdf' : IMAGE_EXT.has(ext) ? 'image' : TEXT_EXT.has(ext) ? 'text' : OFFICE_EXT.has(ext) ? 'office' : 'none'
@@ -145,10 +175,24 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
     >
       <div className={styles.viewer}>
         {state === 'loading' && <Spinner />}
+        {state === 'ready' && (kind === 'pdf' || kind === 'office') && (
+          <>
+            <div className={styles.controls}>
+              <Button disabled={!pdf || pageNumber <= 1} onClick={() => setPageNumber((n) => n - 1)}>上一页</Button>
+              <span aria-live="polite">{pdf ? `${pageNumber} / ${pdf.numPages} 页` : '正在解析 PDF…'}</span>
+              <Button disabled={!pdf || pageNumber >= pdf.numPages} onClick={() => setPageNumber((n) => n + 1)}>下一页</Button>
+              <Button disabled={zoom <= 0.5} onClick={() => setZoom((n) => Math.max(0.5, n - 0.25))}>缩小</Button>
+              <Button onClick={() => setZoom(1)}>适合宽度</Button>
+              <Button disabled={zoom >= 2} onClick={() => setZoom((n) => Math.min(2, n + 0.25))}>放大</Button>
+            </div>
+            {(!pdf || rendering) && <span role="status">正在渲染…</span>}
+          </>
+        )}
         {state === 'error' && (
           <div className={styles.message}>
             <FileQuestion size={26} strokeWidth={1.4} style={{ marginBottom: 10 }} />
             <div>{message}</div>
+            <Button onClick={() => setRetry((n) => n + 1)}>重试预览</Button>
           </div>
         )}
         {state === 'ready' && kind === 'image' && <img className={styles.image} src={imageUrl} alt={file?.name ?? ''} />}

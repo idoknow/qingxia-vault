@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   Clipboard,
   Download,
-  Files as FilesIcon,
   File,
   FileImage,
   FileSpreadsheet,
@@ -74,7 +73,8 @@ export function FilesPage() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<FileItem | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [moveTarget, setMoveTarget] = useState<FileItem | null>(null)
+  const [moveIds, setMoveIds] = useState<string[]>([])
+  const [moveSearch, setMoveSearch] = useState('')
   const [moveDest, setMoveDest] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [encryptOpen, setEncryptOpen] = useState(false)
@@ -124,7 +124,11 @@ export function FilesPage() {
       sp.set('page', String(page))
       sp.set('page_size', '50')
       if (taskId) sp.set('task_id', taskId)
-      if (folderId) sp.set('folder_id', folderId)
+      if (folder?.kind === 'class_aggregate') {
+        sp.set('view', 'flat')
+        sp.set('grade', folder.grade)
+        sp.set('class_name', folder.class_name)
+      } else if (folderId) sp.set('folder_id', folderId)
       if (grade) sp.set('grade', grade)
       if (gradeMode) sp.set('mode', gradeMode)
       if (q) sp.set('q', q)
@@ -172,7 +176,8 @@ export function FilesPage() {
   // 返回父目录：文件夹 → 父文件夹；任务视图 → 文件根目录；年级聚合 → 全部年级
   const goParent = () => {
     if (folder) {
-      goToFolder(folder.parent_id ? folderById.get(folder.parent_id) ?? null : null)
+      const parent = folder.parent_id ? folderById.get(folder.parent_id) ?? null : null
+      goToFolder(parent?.kind === 'task_root' && view !== 'flat' ? null : parent)
       return
     }
     if (grade) {
@@ -200,26 +205,38 @@ export function FilesPage() {
 
   const rawItems = filesQuery.data?.items ?? []
   const items = useMemo(() => {
-    if (taskId || !rootFolderId) return rawItems
+    if (taskId && view === 'flat' || !taskId && !rootFolderId) return rawItems
     const keyword = q.trim().toLowerCase()
     return rawItems.filter((i) => {
       if (keyword && !`${i.name} ${i.owner_name ?? ''} ${i.logical_path}`.toLowerCase().includes(keyword)) return false
-      if (ext && i.ext.toLowerCase() !== ext) return false
+      if (ext && !i.is_dir && i.ext.toLowerCase() !== ext) return false
       return true
     })
-  }, [rawItems, taskId, rootFolderId, q, ext])
+  }, [rawItems, taskId, rootFolderId, view, q, ext])
   const total = filesQuery.data?.page?.total ?? 0
-  const allSelected = items.length > 0 && items.every((i) => selected.includes(i.id))
+  const allSelected = items.some((i) => !i.is_dir) && items.filter((i) => !i.is_dir).every((i) => selected.includes(i.id))
 
   const resetSelection = () => setSelected([])
 
   const visibleFiles = items.filter((i) => !i.is_dir)
+  const moveFolders = taskId ? foldersQuery.data?.items ?? [] : rootFolders
+  const moveCurrent = moveFolders.find((f) => f.id === moveDest)
+  const moveOptions = moveFolders.filter((f) => moveSearch.trim()
+    ? `${f.name} ${f.logical_path}`.toLowerCase().includes(moveSearch.trim().toLowerCase())
+    : (f.parent_id ?? '') === moveDest)
+
+  const openMove = (ids: string[]) => {
+    setMoveIds(ids)
+    setMoveDest(folder?.aggregate ? '' : folder?.id ?? '')
+    setMoveSearch('')
+  }
 
   const toggleSelect = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['files'] })
     void qc.invalidateQueries({ queryKey: ['root-folders'] })
+    void qc.invalidateQueries({ queryKey: ['folders'] })
     void qc.invalidateQueries({ queryKey: ['task', taskId] })
   }
 
@@ -296,25 +313,33 @@ export function FilesPage() {
   }
 
   const doMove = async () => {
-    if (!moveTarget || !moveDest) return
+    if (!moveIds.length || !moveDest || busy) return
     setBusy(true)
-    try {
-      await api(`/api/files/${moveTarget.id}`, { method: 'PATCH', body: { parent_id: moveDest } })
-      toast.success('已移动')
-      setMoveTarget(null)
-      refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '移动失败')
-    } finally {
-      setBusy(false)
+    const failed: string[] = []
+    for (const id of moveIds) {
+      try {
+        await api(`/api/files/${id}`, { method: 'PATCH', body: { parent_id: moveDest } })
+      } catch {
+        failed.push(id)
+      }
     }
+    setBusy(false)
+    if (failed.length) toast.error(`已移动 ${moveIds.length - failed.length} 项，${failed.length} 项失败，可重试`)
+    else toast.success(`已移动 ${moveIds.length} 项`)
+    setSelected(failed)
+    setMoveIds(failed)
+    refresh()
   }
 
   const doPaste = async () => {
     if (!clipboard) return
+    if (folder?.aggregate) {
+      toast.error('班级视图是文件汇总，请进入实际文件夹后粘贴')
+      return
+    }
     const targetParent = folder?.id ?? moveRootId(items, foldersQuery.data?.items)
     if (!targetParent) {
-      toast.error('请先进入任务中的目标文件夹')
+      toast.error('请先进入目标文件夹')
       return
     }
     setBusy(true)
@@ -328,8 +353,13 @@ export function FilesPage() {
       }
     }
     setBusy(false)
-    toast.success(`已复制 ${ok} 项`)
-    setClipboard(null)
+    if (ok === clipboard.ids.length) {
+      toast.success(`已复制 ${ok} 项`)
+      setClipboard(null)
+    } else {
+      toast.error(`已复制 ${ok} 项，${clipboard.ids.length - ok} 项失败`)
+      setClipboard(null)
+    }
     refresh()
   }
 
@@ -441,10 +471,7 @@ export function FilesPage() {
         size="sm"
         label="移动"
         icon={<Move size={14} />}
-        onClick={() => {
-          setMoveTarget(f)
-          setMoveDest(f.parent_id ?? '')
-        }}
+        onClick={() => openMove([f.id])}
       />
       <IconButton size="sm" label="删除" icon={<Trash2 size={14} />} onClick={() => { setSelected([f.id]); setDeleteOpen(true) }} />
     </div>
@@ -470,7 +497,7 @@ export function FilesPage() {
               variant="primary"
               icon={<UploadCloud size={14} />}
               onClick={() => setUploadOpen(true)}
-              disabled={!taskId && !folder}
+              disabled={Boolean(folder?.aggregate) || (!taskId && !folder)}
               title={!taskId && !folder ? '请先进入根目录文件夹' : undefined}
             >
               上传文件
@@ -519,50 +546,29 @@ export function FilesPage() {
           options={EXT_OPTIONS.map((o) => ({ value: o, label: o ? `.${o}` : '全部格式' }))}
         />
         <div className={styles.toolbarRight}>
-          <Button size="sm" variant="secondary" icon={<Download size={14} />} disabled={selected.length === 0} onClick={() => void downloadSelected(selected)}>
-            {selected.length > 1 ? '打包下载' : '下载'}
-          </Button>
-          {selected.length > 1 && (
-            <Button size="sm" variant="secondary" icon={<FilesIcon size={14} />} loading={!!seqProgress} onClick={() => void downloadEach(selected)}>
-              {seqProgress ? `逐个下载 ${seqProgress.done}/${seqProgress.total}` : '逐个下载'}
-            </Button>
-          )}
-          <Button size="sm" variant="secondary" icon={<Lock size={14} />} disabled={selected.length === 0} onClick={() => setEncryptOpen(true)}>
-            加密打包
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Clipboard size={14} />}
-            disabled={selected.length === 0}
-            onClick={() => {
-              setClipboard({ ids: selected, count: selected.length })
-              toast.info(`已复制 ${selected.length} 项到剪贴板`)
-            }}
-          >
-            复制
-          </Button>
           {clipboard && (
             <Button size="sm" variant="secondary" icon={<Clipboard size={14} />} loading={busy} onClick={() => void doPaste()}>
               粘贴 {clipboard.count}
             </Button>
           )}
-          <Button size="sm" variant="danger" icon={<Trash2 size={14} />} disabled={selected.length === 0} onClick={() => setDeleteOpen(true)}>
-            删除
-          </Button>
+
         </div>
       </div>
+
+      {!taskId && clipboard && (
+        <Button size="sm" variant="secondary" disabled={!folder} loading={busy} onClick={() => void doPaste()}>粘贴 {clipboard.count}</Button>
+      )}
 
       {taskId && view === 'grade' && (
         <div className={styles.modeRow}>
           {grade ? (
             <>
-              <button className={styles.crumbBtn} onClick={() => { setGrade(''); setFolder(null) }}>
+              <button className={styles.crumbBtn} onClick={() => { setGrade(''); goToFolder(null) }}>
                 <ChevronLeft size={12} style={{ display: 'inline', verticalAlign: -1 }} /> 全部年级
               </button>
               <Tabs<GradeMode>
                 value={gradeMode}
-                onChange={(m) => { setGradeMode(m); setFolder(null) }}
+                onChange={(m) => { setGradeMode(m); goToFolder(null) }}
                 options={[
                   { value: 'files', label: '该年级全部文件' },
                   { value: 'classes', label: '按班级查看' },
@@ -690,14 +696,15 @@ export function FilesPage() {
         <div className={styles.selectionBar}>
           <span>已选择 {selected.length} 项</span>
           <div className={styles.selectionActions}>
-            <button onClick={() => void downloadSelected(selected)}>{selected.length > 1 ? '打包下载' : '下载'}</button>
-            {selected.length > 1 && (
-              <button onClick={() => void downloadEach(selected)} disabled={!!seqProgress}>
-                {seqProgress ? `逐个下载中 ${seqProgress.done}/${seqProgress.total}` : '逐个下载'}
-              </button>
-            )}
-            <button onClick={() => setSelected(visibleFiles.map((f) => f.id))}>全选文件</button>
-            <button onClick={resetSelection}>取消选择</button>
+            <button onClick={() => void downloadEach(selected)} disabled={!!seqProgress || busy}>
+              {seqProgress ? `批量下载 ${seqProgress.done}/${seqProgress.total}` : '批量下载'}
+            </button>
+            <button disabled={busy} onClick={() => void downloadFiles(selected, 'zip').catch((err: Error) => toast.error(err.message))}>打包下载</button>
+            <button disabled={busy} onClick={() => setEncryptOpen(true)}>加密打包</button>
+            <button disabled={busy} onClick={() => { setClipboard({ ids: [...selected], count: selected.length }); toast.info('已复制，请进入目标目录后粘贴') }}>复制</button>
+            <button disabled={busy} onClick={() => setDeleteOpen(true)}>删除</button>
+            <button disabled={busy} onClick={() => openMove([...selected])}>移动</button>
+            <button disabled={busy || !!seqProgress} onClick={resetSelection}>取消多选</button>
           </div>
         </div>
       )}
@@ -718,19 +725,19 @@ export function FilesPage() {
       {items.some((i) => i.aggregate) && (
         <div className={styles.grades}>
           {items.filter((i) => i.aggregate).map((i) => (
-            <button key={i.id} className={styles.gradeCard} onClick={() => { setGrade(i.grade); setGradeMode('files'); setFolder(null); setPage(1); resetSelection() }}>
+            <button key={i.id} className={styles.gradeCard} onClick={() => { if (i.kind === 'class_aggregate') { goToFolder(i); return }; setGrade(i.grade); setGradeMode('files'); setFolder(null); setPage(1); resetSelection() }}>
               <div className={styles.gradeName}>{i.name}</div>
               <div className={styles.gradeMeta}>
-                {i.child_count} 个班级 · {i.file_count} 份文件 · {formatBytes(i.size_total)}
+                {i.kind !== 'class_aggregate' && `${i.child_count ?? 0} 个班级 · `}{i.file_count} 份文件 · {formatBytes(i.size_total)}
               </div>
             </button>
           ))}
         </div>
       )}
 
-      {items.some((i) => i.is_dir) && (
+      {items.some((i) => i.is_dir && !i.aggregate) && (
         <div className={styles.folderGrid} style={{ marginBottom: 14 }}>
-          {items.filter((i) => i.is_dir).map((i) => (
+          {items.filter((i) => i.is_dir && !i.aggregate).map((i) => (
             <button key={i.id} className={styles.folderCard} onClick={() => goToFolder(i)}>
               <span className={styles.fileIcon}><Folder size={16} strokeWidth={1.6} /></span>
               <span className={styles.folderMeta}>
@@ -849,7 +856,7 @@ export function FilesPage() {
         {(taskId || folder) && (
           <UploadPanel
             taskId={taskId}
-            folderId={folder?.id ?? ''}
+            folderId={folder?.aggregate ? '' : folder?.id ?? ''}
             maxBytes={currentTask ? 4096 * 1024 * 1024 : undefined}
             onUploaded={() => refresh()}
           />
@@ -886,27 +893,27 @@ export function FilesPage() {
       </Modal>
 
       <Modal
-        open={Boolean(moveTarget)}
-        onClose={() => setMoveTarget(null)}
+        open={moveIds.length > 0}
+        onClose={() => { if (!busy) setMoveIds([]) }}
         title="移动到"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setMoveTarget(null)}>取消</Button>
-            <Button variant="primary" loading={busy} onClick={() => void doMove()}>确认移动</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setMoveIds([])}>取消</Button>
+            <Button variant="primary" disabled={!moveDest} loading={busy} onClick={() => void doMove()}>移动 {moveIds.length} 项到此目录</Button>
           </>
         }
       >
-        <Select
-          value={moveDest}
-          onChange={setMoveDest}
-          placeholder="请选择目标文件夹"
-          ariaLabel="目标文件夹"
-          mobileTitle="移动到"
-          options={[
-            { value: '', label: '请选择目标文件夹' },
-            ...(foldersQuery.data?.items ?? []).map((f) => ({ value: f.id, label: shortFolderLabel(f) })),
-          ]}
-        />
+        <TextField label="搜索目标文件夹" value={moveSearch} disabled={busy} onChange={(e) => setMoveSearch(e.target.value)} />
+        <p>目标：{moveCurrent?.logical_path || moveCurrent?.name || '请选择文件夹'}</p>
+        <Button variant="secondary" disabled={!moveDest || busy} onClick={() => { setMoveDest(moveCurrent?.parent_id ?? ''); setMoveSearch('') }}>上一级</Button>
+        <div className={styles.folderGrid} style={{ maxHeight: 320, overflowY: 'auto', marginTop: 12 }}>
+          {moveOptions.map((f) => (
+            <button key={f.id} disabled={busy} className={styles.folderCard} onClick={() => { setMoveDest(f.id); setMoveSearch('') }}>
+              <Folder size={16} /><span>{moveSearch ? shortFolderLabel(f) : f.name}</span>
+            </button>
+          ))}
+        </div>
+        {moveOptions.length === 0 && <p>{moveSearch ? '没有匹配的文件夹' : '此目录没有子文件夹'}</p>}
       </Modal>
 
       <ConfirmDialog
