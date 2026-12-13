@@ -8,6 +8,9 @@
   --color-bg-subtle: #f7f7f8;
   --color-bg-hover: #f0f0f2;
   --color-bg-inverse: #0a0a0a;
+  --color-bg-inverse-hover: #27272a;
+  /* 卡片、输入框等浮于页面之上的表面 */
+  --color-surface: #ffffff;
 
   --color-text-primary: #0a0a0a;
   --color-text-secondary: #52525b;
@@ -17,6 +20,7 @@
   /* 边框与分割线 */
   --color-border-default: #e4e4e7;
   --color-border-strong: #0a0a0a;
+  --color-border-hover: #d4d4d8;
 
   /* 状态语义色（极简低饱和或纯黑白标识） */
   --color-status-success: #18181b;
@@ -57,4 +61,31 @@
   /* 阴影：仅用于浮层，列表与卡片使用 1px 边框 */
   --shadow-pop: 0 8px 32px rgba(10, 10, 10, 0.08), 0 2px 8px rgba(10, 10, 10, 0.04);
   --shadow-modal: 0 24px 64px rgba(10, 10, 10, 0.16);
+}
+
+/* 暗色主题：由 <html data-theme="dark"> 启用（跟随系统或手动切换，见 stores/theme.ts） */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg-page: #0c0c0e;
+  --color-bg-subtle: #151518;
+  --color-bg-hover: #1e1e22;
+  --color-bg-inverse: #f4f4f5;
+  --color-bg-inverse-hover: #d4d4d8;
+  --color-surface: #131316;
+
+  --color-text-primary: #f4f4f5;
+  --color-text-secondary: #b4b4bc;
+  --color-text-muted: #75757f;
+  --color-text-inverse: #0a0a0a;
+
+  --color-border-default: #2a2a30;
+  --color-border-strong: #f4f4f5;
+  --color-border-hover: #3f3f46;
+
+  --color-status-success: #e4e4e7;
+  --color-status-danger: #f87171;
+  --color-status-warning: #fbbf24;
+
+  --shadow-pop: 0 8px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.6);
 }

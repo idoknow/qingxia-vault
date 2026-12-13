@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarClock, CheckCircle2, ClipboardList, Clock, LogOut } from 'lucide-react'
 import { api } from '@/lib/api'
-import { countdownText, formatDateTime, remainText, ROLE_LABEL } from '@/lib/format'
+import { countdownText, formatDateTime, remainText, ROLE_LABEL, isTaskEnded } from '@/lib/format'
 import { useAuth } from '@/stores/auth'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { toast } from '@/stores/ui'
 import { Pill } from '@/components/Common'
 import type { Task } from '@/lib/types'
@@ -70,6 +71,7 @@ export function WorkbenchPage() {
         </div>
         <div className={styles.topRight}>
           <span className={styles.session}>会话 {tip}</span>
+          <ThemeToggle />
           <div className={styles.user}>
             <span>{user?.grade}{user?.class_name} · {user?.name}</span>
           </div>
@@ -95,7 +97,7 @@ export function WorkbenchPage() {
 
         <div className={styles.cards}>
           {items.map(({ task, submission }) => {
-            const ended = task.status !== 'active' || new Date(task.end_time).getTime() < Date.now()
+            const ended = isTaskEnded(task)
             const announced = task.stats.participants ? Math.round((task.stats.completed / task.stats.participants) * 100) : 0
             return (
               <button key={task.id} className={styles.card} onClick={() => navigate(`/work/tasks/${task.id}`)}>

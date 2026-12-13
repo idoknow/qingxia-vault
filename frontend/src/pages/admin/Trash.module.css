@@ -16,16 +16,16 @@
   margin-bottom: 10px;
   border-radius: var(--radius-sm);
   background: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
   font-size: 12px;
 }
 .selectionBar button {
   height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-xs);
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  border: 1px solid color-mix(in srgb, var(--color-text-inverse) 32%, transparent);
   background: transparent;
-  color: #fff;
+  color: var(--color-text-inverse);
   font-size: 11.5px;
 }
 .remain {
@@ -62,5 +62,112 @@
   }
   .selectionBar button {
     height: 34px;
+  }
+}
+
+.search {
+  position: relative;
+  width: 260px;
+  max-width: 100%;
+}
+.nameText {
+  min-width: 0;
+}
+.nameMain {
+  font-size: 13px;
+  word-break: break-all;
+}
+.nameSub {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+}
+.mobileMeta {
+  display: none;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.rowActions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+/* 手机端：每个回收站项目一张卡片 */
+@media (max-width: 760px) {
+  .search {
+    width: 100%;
+  }
+  .trashWrap {
+    border: none;
+    background: transparent;
+    overflow: visible;
+  }
+  .trashTable thead tr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 8px;
+  }
+  .trashTable thead th {
+    display: none;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .trashTable thead th:first-child {
+    display: block;
+  }
+  .trashTable thead th:first-child::after {
+    content: '全选';
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .trashTable,
+  .trashTable tbody {
+    display: block;
+  }
+  .trashTable tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'check name'
+      'check actions';
+    gap: 8px 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+  .trashTable tbody td {
+    display: block;
+    padding: 0;
+    border: none;
+    min-width: 0;
+  }
+  .cCheck {
+    grid-area: check;
+    padding-top: 6px !important;
+  }
+  .cName {
+    grid-area: name;
+  }
+  .cSize,
+  .cTime,
+  .cRemain {
+    display: none !important;
+  }
+  .cActions {
+    grid-area: actions;
+  }
+  .rowActions {
+    justify-content: flex-start;
+  }
+  .mobileMeta {
+    display: block;
   }
 }

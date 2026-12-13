@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Download, File, RotateCcw, ShieldCheck } from 'lucide-react'
 import { api, downloadFiles } from '@/lib/api'
-import { formatBytes, formatDateTime, remainText } from '@/lib/format'
+import { formatBytes, formatDateTime, remainText, isTaskEnded } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button } from '@/components/Button'
 import { Pill, Spinner } from '@/components/Common'
@@ -62,7 +62,7 @@ export function TaskWorkPage() {
     )
   }
   const { task, submission, folder, quota } = detail.data
-  const ended = task.status !== 'active' || new Date(task.end_time).getTime() < Date.now()
+  const ended = isTaskEnded(task)
   const myFiles = files.data?.items ?? []
 
   const refresh = () => {

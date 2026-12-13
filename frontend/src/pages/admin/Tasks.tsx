@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ClipboardList, Pencil, Search, Trash2, XCircle } from 'lucide-react'
 import { cx } from '@/lib/cx'
 import { api } from '@/lib/api'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, isTaskEnded } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
 import { PageHeader, Pagination, Pill, EmptyState } from '@/components/Common'
@@ -146,7 +146,7 @@ export function TasksPage() {
             )}
             {items.map((task) => {
               const pct = task.stats.participants ? Math.round((task.stats.completed / task.stats.participants) * 100) : 0
-              const ended = task.status !== 'active'
+              const ended = isTaskEnded(task)
               return (
                 <tr key={task.id}>
                   <td className={styles.cTitle}>
@@ -180,7 +180,7 @@ export function TasksPage() {
                       进行中 {task.stats.in_progress} · 未开始 {task.stats.not_started}
                     </div>
                   </td>
-                  <td className={styles.cStatus}>{ended ? <Pill>已结束</Pill> : task.closed_for_upload ? <Pill tone="warn">已截止</Pill> : <Pill tone="dark">进行中</Pill>}</td>
+                  <td className={styles.cStatus}>{ended ? <Pill>已结束</Pill> : <Pill tone="dark">进行中</Pill>}</td>
                   <td className={styles.cActions}>
                     <div className={styles.actions}>
                       <IconButton

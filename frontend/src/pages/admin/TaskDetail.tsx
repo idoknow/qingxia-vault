@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api, apiBlob, downloadFiles, saveBlob } from '@/lib/api'
-import { formatBytes, formatDateTime, remainText } from '@/lib/format'
+import { formatBytes, formatDateTime, remainText, isTaskEnded } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
 import { PageHeader, Pagination, Pill, EmptyState, Spinner } from '@/components/Common'
@@ -131,7 +131,7 @@ export function TaskDetailPage() {
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {task.title}
-            {task.status === 'active' ? <Pill tone="dark">进行中</Pill> : <Pill>已结束</Pill>}
+            {!isTaskEnded(task) ? <Pill tone="dark">进行中</Pill> : <Pill>已结束</Pill>}
           </span>
         }
         subtitle={`${formatDateTime(task.start_time)} 至 ${formatDateTime(task.end_time)} · 剩余 ${remainText(task.end_time)} · ${task.allowed_extensions.length ? task.allowed_extensions.map((e) => `.${e}`).join('、') : '全部安全格式'}`}
@@ -143,7 +143,7 @@ export function TaskDetailPage() {
             <Button size="sm" variant="secondary" icon={<UploadCloud size={14} />} onClick={() => setUploadOpen(true)}>
               上传补充文件
             </Button>
-            {task.status === 'active' && (
+            {!isTaskEnded(task) && (
               <Button size="sm" variant="secondary" icon={<XCircle size={14} />} onClick={() => setClosing(true)}>
                 结束任务
               </Button>

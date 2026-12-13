@@ -55,7 +55,7 @@ export function DashboardPage() {
   const usedLogs = m.storage.logs_bytes
   const usedOther = Math.max(0, disk.used_bytes - usedFiles - usedDb - usedLogs)
   const parts = [
-    { label: '文件占用', value: usedFiles, color: '#0a0a0a' },
+    { label: '文件占用', value: usedFiles, color: 'var(--color-text-primary)' },
     { label: '数据库', value: usedDb, color: '#3f3f46' },
     { label: '日志', value: usedLogs, color: '#71717a' },
     { label: '系统与其他', value: usedOther, color: '#a1a1aa' },
@@ -122,7 +122,7 @@ export function DashboardPage() {
                 </div>
               ))}
               <div className={styles.legendItem}>
-                <span className={styles.swatch} style={{ background: '#fff', border: '1px solid var(--color-border-default)' }} />
+                <span className={styles.swatch} style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border-default)' }} />
                 剩余可用
                 <span className={styles.legendValue}>{formatBytes(disk.free_bytes)}</span>
               </div>

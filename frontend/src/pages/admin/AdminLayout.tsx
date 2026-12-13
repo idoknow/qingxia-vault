@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { countdownText, ROLE_LABEL } from '@/lib/format'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useAuth } from '@/stores/auth'
 import { toast } from '@/stores/ui'
 import { cx } from '@/lib/cx'
@@ -130,6 +131,7 @@ export function AdminLayout() {
             <span>会话剩余</span>
             <span className={styles.sessionTime}>{tip}</span>
           </div>
+          <ThemeToggle showLabel className={styles.themeRow} />
           <div className={styles.userCard}>
             <div className={styles.userMeta}>
               <div className={styles.userName}>{user?.name || user?.student_no}</div>
@@ -157,6 +159,7 @@ export function AdminLayout() {
           </div>
           <div className={styles.hstack}>
             <span className={styles.topbarTip}>{tip}</span>
+            <ThemeToggle />
             <button className={styles.logout} onClick={() => void logout()} aria-label="退出登录">
               <LogOut size={14} />
             </button>

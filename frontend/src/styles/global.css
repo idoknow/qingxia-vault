@@ -100,7 +100,7 @@ table {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
+  background: var(--color-border-hover);
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: content-box;

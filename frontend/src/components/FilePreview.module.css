@@ -1,4 +1,5 @@
 .viewer {
+  position: relative;
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
@@ -24,20 +25,113 @@
   flex-shrink: 0;
   border-radius: var(--radius-xs);
   box-shadow: 0 2px 12px rgba(10, 10, 10, 0.08);
-  background: #fff;
+  background: var(--color-surface);
 }
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   padding-bottom: 12px;
 }
+.controlGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.ctrl {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.ctrl:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+.ctrl:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+.ctrlText {
+  min-width: 52px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+.status {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  padding-bottom: 8px;
+}
+.imageStage {
+  width: 100%;
+  max-height: 62vh;
+  min-height: 240px;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  cursor: zoom-in;
+}
+.imageStage[data-zoomed='true'] {
+  place-items: start;
+  cursor: zoom-out;
+}
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.footer > :last-child {
+  margin-left: auto;
+}
+.navGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.navCount {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .image {
   max-width: 100%;
-  max-height: 62vh;
+  max-height: 60vh;
+  object-fit: contain;
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--color-surface);
+  transform-origin: center center;
+  transition: transform 0.18s ease, width 0.18s ease;
+  user-select: none;
+}
+@media (max-width: 640px) {
+  .imageStage {
+    max-height: 55vh;
+  }
+  .image {
+    max-height: 52vh;
+  }
+  .navGroup {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .footer > :last-child {
+    width: 100%;
+  }
 }
 .text {
   width: 100%;
@@ -45,7 +139,7 @@
   overflow: auto;
   margin: 0;
   padding: 16px;
-  background: #fff;
+  background: var(--color-surface);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 12.5px;

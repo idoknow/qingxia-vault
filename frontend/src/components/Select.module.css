@@ -20,7 +20,7 @@
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 .trigger:hover:not(:disabled) {
-  border-color: #d4d4d8;
+  border-color: var(--color-border-hover);
 }
 .trigger:disabled {
   opacity: 0.5;

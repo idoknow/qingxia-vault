@@ -86,7 +86,7 @@ export function TrashPage() {
       />
 
       <div className={styles.toolbar}>
-        <div style={{ position: 'relative', width: 260 }}>
+        <div className={styles.search}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: 13, color: 'var(--color-text-muted)' }} />
           <input
             className={ui.input}
@@ -112,13 +112,13 @@ export function TrashPage() {
       {query.isLoading && <div style={{ padding: 60, display: 'grid', placeItems: 'center' }}><Spinner /></div>}
 
       {!query.isLoading && items.length === 0 && (
-        <EmptyState icon={<Trash2 size={26} strokeWidth={1.4} />} title="回收站是空的" hint="删除的文件会先进入回收站，保留 14 天后自动清理。" />
+        <EmptyState icon={<Trash2 size={26} strokeWidth={1.4} />} title="回收站是空的" hint={`删除的文件会先进入回收站，保留 ${query.data?.retention_days ?? 14} 天后自动清理。`} />
       )}
 
       {items.length > 0 && (
         <>
-          <div className={ui.tableWrap}>
-            <table className={ui.table}>
+          <div className={cx(ui.tableWrap, styles.trashWrap)}>
+            <table className={cx(ui.table, styles.trashTable)}>
               <thead>
                 <tr>
                   <th style={{ width: 38 }}>
@@ -129,7 +129,6 @@ export function TrashPage() {
                     />
                   </th>
                   <th>名称</th>
-                  <th>原路径</th>
                   <th>大小</th>
                   <th>删除时间</th>
                   <th>剩余保留</th>
@@ -139,32 +138,37 @@ export function TrashPage() {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id}>
-                    <td>
+                    <td className={styles.cCheck}>
                       <input
                         type="checkbox"
+                        aria-label={`选择 ${item.name}`}
                         checked={selected.includes(item.id)}
                         onChange={() => setSelected(selected.includes(item.id) ? selected.filter((x) => x !== item.id) : [...selected, item.id])}
                       />
                     </td>
-                    <td>
+                    <td className={styles.cName}>
                       <div className={styles.nameCell}>
                         <span className={styles.iconBox}>{item.is_dir ? <Folder size={15} /> : <File size={15} />}</span>
-                        <div>
-                          <div style={{ fontSize: 13 }}>{item.name}</div>
-                          <div style={{ fontSize: 10.5, color: 'var(--color-text-muted)' }}>{item.task_title || '—'} · {item.kind}</div>
+                        <div className={styles.nameText}>
+                          <div className={styles.nameMain} title={item.name}>{item.name}</div>
+                          <div className={styles.nameSub}>
+                            {[item.task_title, shortPath(item.logical_path)].filter(Boolean).join(' · ') || '—'}
+                          </div>
+                          <div className={styles.mobileMeta}>
+                            {formatBytes(item.size_bytes)} · {formatDateTime(item.deleted_at)} 删除 · 剩 {item.remain_days ?? 0} 天
+                          </div>
                         </div>
                       </div>
                     </td>
-                    <td style={{ fontSize: 11.5, color: 'var(--color-text-muted)', maxWidth: 280 }}>{item.logical_path || '—'}</td>
-                    <td style={{ fontSize: 12 }}>{formatBytes(item.size_bytes)}</td>
-                    <td style={{ fontSize: 12 }}>{formatDateTime(item.deleted_at)}</td>
-                    <td>
+                    <td className={styles.cSize} style={{ fontSize: 12 }}>{formatBytes(item.size_bytes)}</td>
+                    <td className={styles.cTime} style={{ fontSize: 12 }}>{formatDateTime(item.deleted_at)}</td>
+                    <td className={styles.cRemain}>
                       <span className={cx(styles.remain, (item.remain_days ?? 0) <= 3 && styles.remainWarn)}>
                         {item.remain_days ?? 0} 天
                       </span>
                     </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+                    <td className={styles.cActions}>
+                      <div className={styles.rowActions}>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -249,4 +253,11 @@ export function TrashPage() {
       </Modal>
     </>
   )
+}
+
+/** 原位置只显示最后两级目录 */
+function shortPath(p?: string): string {
+  const parts = (p || '').split('/').filter(Boolean)
+  parts.pop()
+  return parts.slice(-2).join(' / ')
 }

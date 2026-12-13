@@ -72,7 +72,7 @@
 }
 .cell:focus {
   outline: none;
-  background: #fff;
+  background: var(--color-surface);
   border-color: var(--color-border-strong);
 }
 .cellMissing {

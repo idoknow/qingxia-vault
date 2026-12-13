@@ -98,3 +98,8 @@ export function gradeOptions(): string[] {
   const year = new Date().getFullYear()
   return [year + 1, year, year - 1, year - 2].map((y) => `${y}级`)
 }
+
+/** 任务是否已结束：手动结束 / 归档，或截止时间已过。 */
+export function isTaskEnded(task: { status: string; end_time: string }): boolean {
+  return task.status !== 'active' || new Date(task.end_time).getTime() <= Date.now()
+}

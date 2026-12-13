@@ -7,7 +7,7 @@
 }
 .drop {
   position: relative;
-  border: 1.5px dashed #d4d4d8;
+  border: 1.5px dashed var(--color-border-hover);
   border-radius: var(--radius-lg);
   background: var(--color-bg-subtle);
   padding: 34px 24px;
@@ -17,11 +17,11 @@
 }
 .drop:hover {
   border-color: var(--color-border-strong);
-  background: #fafafa;
+  background: var(--color-bg-subtle);
 }
 .dropActive {
   border-color: var(--color-border-strong);
-  background: #fff;
+  background: var(--color-surface);
   transform: scale(0.995);
 }
 .dropDisabled {
@@ -34,7 +34,7 @@
   margin: 0 auto 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border-default);
-  background: #fff;
+  background: var(--color-surface);
   display: grid;
   place-items: center;
   color: var(--color-text-primary);

@@ -13,7 +13,7 @@
   aspect-ratio: 340 / 180;
   border-radius: var(--radius-xs);
   overflow: hidden;
-  background: #ececee;
+  background: var(--color-bg-hover);
   touch-action: none;
 }
 .stage img {
@@ -41,7 +41,7 @@
   border: none;
   border-radius: var(--radius-xs);
   background: rgba(10, 10, 10, 0.62);
-  color: #fff;
+  color: var(--color-text-inverse);
   z-index: 2;
 }
 .bar {
@@ -103,10 +103,10 @@
 .ok {
   border-color: var(--color-bg-inverse);
   background: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .ok .barText {
-  color: rgba(255, 255, 255, 0.8);
+  color: color-mix(in srgb, var(--color-text-inverse) 80%, transparent);
 }
 .error {
   border-color: rgba(220, 38, 38, 0.5);

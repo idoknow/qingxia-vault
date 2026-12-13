@@ -64,13 +64,15 @@ func optionalString(s string) *string {
 	return &s
 }
 
+// findMoveParent 查找移动目标目录：可以是文件根目录下的普通文件夹（不属于任何任务），
+// 或与被移动项同一任务内的文件夹；不允许跨任务移动，避免打乱其他任务的提交统计。
 func (a *App) findMoveParent(id string, node *model.FileNode) (model.FileNode, error) {
 	var parent model.FileNode
 	q := a.DB.Where("id = ? AND is_dir = true AND is_deleted = false", id)
 	if nodeTaskID(node) == "" {
 		q = q.Where("task_id IS NULL")
 	} else {
-		q = q.Where("task_id = ?", nodeTaskID(node))
+		q = q.Where("task_id IS NULL OR task_id = ?", nodeTaskID(node))
 	}
 	err := q.First(&parent).Error
 	return parent, err
@@ -489,6 +491,60 @@ func (a *App) listRootFolderChildren(c *gin.Context) {
 	a.listFolderChildren(c, &folder)
 }
 
+// listNodeChildren 返回任意文件夹（任务内或根目录）的直接子项：子文件夹与文件，不递归展开。
+func (a *App) listNodeChildren(c *gin.Context) {
+	id, ok := parseUUID(c.Param("id"))
+	if !ok {
+		response.BadRequest(c, "目录 ID 不合法")
+		return
+	}
+	var folder model.FileNode
+	if err := a.DB.First(&folder, "id = ? AND is_dir = true AND is_deleted = false", id).Error; err != nil {
+		response.Fail(c, http.StatusNotFound, "NOT_FOUND", "目录不存在")
+		return
+	}
+	a.listFolderChildren(c, &folder)
+}
+
+// listMoveTargets 返回移动目标目录选择器的一层目录。
+// parent_id 为空时返回文件根目录下的文件夹（根目录文件夹 + 当前任务文件夹）；否则返回该目录的子文件夹。
+func (a *App) listMoveTargets(c *gin.Context) {
+	parentID := c.Query("parent_id")
+	taskID := c.Query("task_id")
+	var nodes []model.FileNode
+	q := a.DB.Where("is_dir = true AND is_deleted = false")
+	if parentID == "" {
+		if taskID != "" {
+			if _, ok := parseUUID(taskID); !ok {
+				response.BadRequest(c, "任务 ID 不合法")
+				return
+			}
+			q = q.Where("parent_id IS NULL AND (task_id IS NULL OR (task_id = ? AND kind = ?))", taskID, "task_root")
+		} else {
+			q = q.Where("parent_id IS NULL AND task_id IS NULL")
+		}
+	} else {
+		if _, ok := parseUUID(parentID); !ok {
+			response.BadRequest(c, "目录 ID 不合法")
+			return
+		}
+		q = q.Where("parent_id = ?", parentID)
+	}
+	if err := q.Order("kind DESC, name ASC").Find(&nodes).Error; err != nil {
+		response.ServerError(c, "查询目录失败")
+		return
+	}
+	items := make([]fileItem, 0, len(nodes))
+	for _, n := range nodes {
+		item := a.fileItemFromNode(n)
+		var dirs int64
+		a.DB.Model(&model.FileNode{}).Where("parent_id = ? AND is_dir = true AND is_deleted = false", n.ID).Count(&dirs)
+		item.ChildCount = dirs
+		items = append(items, item)
+	}
+	response.OK(c, gin.H{"items": items})
+}
+
 // listFolders 返回任务内全部文件夹节点，用于移动/复制的目标选择。
 func (a *App) listFolders(c *gin.Context) {
 	taskID, ok := parseUUID(c.Query("task_id"))
@@ -586,6 +642,15 @@ func (a *App) updateFile(c *gin.Context) {
 			return
 		}
 		updates["parent_id"] = parent.ID
+		// 从任务目录移到根目录文件夹：脱离任务归属（文件夹连同全部子项一起）。
+		if parent.TaskID == nil && node.TaskID != nil {
+			updates["task_id"] = nil
+			if node.IsDir {
+				if ids := a.descendantIDs(node.ID); len(ids) > 0 {
+					a.DB.Model(&model.FileNode{}).Where("id IN ?", ids).Update("task_id", nil)
+				}
+			}
+		}
 	}
 	if err := a.DB.Model(&model.FileNode{}).Where("id = ?", node.ID).Updates(updates).Error; err != nil {
 		response.ServerError(c, "更新失败")

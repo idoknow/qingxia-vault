@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, FileQuestion } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, FileQuestion, Maximize2, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { apiBlob, downloadFiles } from '@/lib/api'
@@ -16,7 +16,18 @@ const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif'])
 const TEXT_EXT = new Set(['txt', 'md', 'csv'])
 const OFFICE_EXT = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])
 
-export function FilePreview({ file, onClose }: { file: FileItem | null; onClose: () => void }) {
+export function FilePreview({
+  file,
+  onClose,
+  files,
+  onNavigate,
+}: {
+  file: FileItem | null
+  onClose: () => void
+  /** 同一列表中的文件，用于「上一个 / 下一个」切换 */
+  files?: FileItem[]
+  onNavigate?: (file: FileItem) => void
+}) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [message, setMessage] = useState('')
   const [text, setText] = useState('')
@@ -29,6 +40,25 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
   const [zoom, setZoom] = useState(1)
   const [rendering, setRendering] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [imgZoom, setImgZoom] = useState(1)
+  const [rotate, setRotate] = useState(0)
+
+  const index = file && files ? files.findIndex((f) => f.id === file.id) : -1
+  const prevFile = index > 0 && files ? files[index - 1] : null
+  const nextFile = index >= 0 && files && index < files.length - 1 ? files[index + 1] : null
+
+  // 左右方向键切换文件（输入框内不响应）
+  useEffect(() => {
+    if (!file || !onNavigate) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return
+      if (e.key === 'ArrowLeft' && prevFile) onNavigate(prevFile)
+      if (e.key === 'ArrowRight' && nextFile) onNavigate(nextFile)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [file, prevFile, nextFile, onNavigate])
 
   useEffect(() => {
     if (!file) return
@@ -41,6 +71,8 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
     setPdf(null)
     setPageNumber(1)
     setZoom(1)
+    setImgZoom(1)
+    setRotate(0)
     setImageUrl('')
 
     const ext = (file.ext || '').toLowerCase()
@@ -152,24 +184,37 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
       onClose={onClose}
       wide
       title={file?.name ?? ''}
-      description={file ? `${(file.grade || '') + (file.class_name || '')} · ${formatBytes(file.size_bytes)} · ${formatDateTime(file.created_at)}` : ''}
+      description={file ? [(file.grade || '') + (file.class_name || ''), file.owner_name, formatBytes(file.size_bytes), formatDateTime(file.created_at)].filter(Boolean).join(' · ') : ''}
       footer={
         file ? (
-          <Button
-            variant="primary"
-            loading={downloading}
-            icon={<Download size={16} />}
-            onClick={async () => {
-              setDownloading(true)
-              try {
-                await downloadFiles([file.id], 'single')
-              } finally {
-                setDownloading(false)
-              }
-            }}
-          >
-            下载原文件
-          </Button>
+          <div className={styles.footer}>
+            {files && files.length > 1 && onNavigate && (
+              <div className={styles.navGroup}>
+                <Button variant="secondary" icon={<ChevronLeft size={15} />} disabled={!prevFile} onClick={() => prevFile && onNavigate(prevFile)}>
+                  上一个
+                </Button>
+                <span className={styles.navCount}>{index + 1} / {files.length}</span>
+                <Button variant="secondary" disabled={!nextFile} onClick={() => nextFile && onNavigate(nextFile)}>
+                  下一个 <ChevronRight size={15} />
+                </Button>
+              </div>
+            )}
+            <Button
+              variant="primary"
+              loading={downloading}
+              icon={<Download size={16} />}
+              onClick={async () => {
+                setDownloading(true)
+                try {
+                  await downloadFiles([file.id], 'single')
+                } finally {
+                  setDownloading(false)
+                }
+              }}
+            >
+              下载
+            </Button>
+          </div>
         ) : null
       }
     >
@@ -178,14 +223,19 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
         {state === 'ready' && (kind === 'pdf' || kind === 'office') && (
           <>
             <div className={styles.controls}>
-              <Button disabled={!pdf || pageNumber <= 1} onClick={() => setPageNumber((n) => n - 1)}>上一页</Button>
-              <span aria-live="polite">{pdf ? `${pageNumber} / ${pdf.numPages} 页` : '正在解析 PDF…'}</span>
-              <Button disabled={!pdf || pageNumber >= pdf.numPages} onClick={() => setPageNumber((n) => n + 1)}>下一页</Button>
-              <Button disabled={zoom <= 0.5} onClick={() => setZoom((n) => Math.max(0.5, n - 0.25))}>缩小</Button>
-              <Button onClick={() => setZoom(1)}>适合宽度</Button>
-              <Button disabled={zoom >= 2} onClick={() => setZoom((n) => Math.min(2, n + 0.25))}>放大</Button>
+              <div className={styles.controlGroup}>
+                <button type="button" className={styles.ctrl} aria-label="上一页" disabled={!pdf || pageNumber <= 1} onClick={() => setPageNumber((n) => n - 1)}><ChevronLeft size={15} /></button>
+                <span className={styles.ctrlText} aria-live="polite">{pdf ? `${pageNumber} / ${pdf.numPages}` : '解析中…'}</span>
+                <button type="button" className={styles.ctrl} aria-label="下一页" disabled={!pdf || pageNumber >= pdf.numPages} onClick={() => setPageNumber((n) => n + 1)}><ChevronRight size={15} /></button>
+              </div>
+              <div className={styles.controlGroup}>
+                <button type="button" className={styles.ctrl} aria-label="缩小" disabled={zoom <= 0.5} onClick={() => setZoom((n) => Math.max(0.5, n - 0.25))}><ZoomOut size={15} /></button>
+                <span className={styles.ctrlText}>{Math.round(zoom * 100)}%</span>
+                <button type="button" className={styles.ctrl} aria-label="放大" disabled={zoom >= 3} onClick={() => setZoom((n) => Math.min(3, n + 0.25))}><ZoomIn size={15} /></button>
+                <button type="button" className={styles.ctrl} aria-label="适合宽度" onClick={() => setZoom(1)}><Maximize2 size={14} /></button>
+              </div>
             </div>
-            {(!pdf || rendering) && <span role="status">正在渲染…</span>}
+            {(!pdf || rendering) && <span role="status" className={styles.status}>正在渲染…</span>}
           </>
         )}
         {state === 'error' && (
@@ -195,7 +245,32 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
             <Button onClick={() => setRetry((n) => n + 1)}>重试预览</Button>
           </div>
         )}
-        {state === 'ready' && kind === 'image' && <img className={styles.image} src={imageUrl} alt={file?.name ?? ''} />}
+        {state === 'ready' && kind === 'image' && (
+          <>
+            <div className={styles.controls}>
+              <div className={styles.controlGroup}>
+                <button type="button" className={styles.ctrl} aria-label="缩小" disabled={imgZoom <= 0.25} onClick={() => setImgZoom((n) => Math.max(0.25, n - 0.25))}><ZoomOut size={15} /></button>
+                <span className={styles.ctrlText}>{Math.round(imgZoom * 100)}%</span>
+                <button type="button" className={styles.ctrl} aria-label="放大" disabled={imgZoom >= 4} onClick={() => setImgZoom((n) => Math.min(4, n + 0.25))}><ZoomIn size={15} /></button>
+                <button type="button" className={styles.ctrl} aria-label="适应窗口" onClick={() => { setImgZoom(1); setRotate(0) }}><Maximize2 size={14} /></button>
+                <button type="button" className={styles.ctrl} aria-label="旋转" onClick={() => setRotate((r) => (r + 90) % 360)}><RotateCw size={14} /></button>
+              </div>
+            </div>
+            <div className={styles.imageStage} data-zoomed={imgZoom !== 1 ? 'true' : undefined} onDoubleClick={() => setImgZoom((n) => (n === 1 ? 2 : 1))}>
+              <img
+                className={styles.image}
+                src={imageUrl}
+                alt={file?.name ?? ''}
+                style={
+                  imgZoom === 1
+                    ? { transform: `rotate(${rotate}deg)` }
+                    : { transform: `rotate(${rotate}deg)`, width: `${imgZoom * 100}%`, maxWidth: 'none', maxHeight: 'none' }
+                }
+                draggable={false}
+              />
+            </div>
+          </>
+        )}
         {state === 'ready' && kind === 'text' && <pre className={styles.text}>{text}</pre>}
         {state === 'ready' && (kind === 'pdf' || kind === 'office') && (
           <div className={styles.canvasWrap} ref={canvasHost} />
@@ -204,8 +279,8 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
 
       {file && (
         <>
-          <div className={styles.sectionTitle} style={{ marginTop: 24 }}>
-            文件详情
+          <div className={styles.sectionTitle} style={{ marginTop: 20 }}>
+            文件信息
           </div>
           <dl className={styles.meta}>
             <dt>文件名称</dt>
@@ -220,15 +295,11 @@ export function FilePreview({ file, onClose }: { file: FileItem | null; onClose:
             <dt>所属任务</dt>
             <dd>{file.task_title || '—'}</dd>
             <dt>文件类型</dt>
-            <dd>{(file.ext || '—').toUpperCase()} · {file.mime_type || '未知 MIME'}</dd>
+            <dd>{(file.ext || '—').toUpperCase()}</dd>
             <dt>文件大小</dt>
             <dd>{formatBytes(file.size_bytes)}</dd>
             <dt>上传时间</dt>
             <dd>{formatDateTime(file.created_at)}</dd>
-            <dt>逻辑路径</dt>
-            <dd className={styles.mono}>{file.logical_path || '—'}</dd>
-            <dt>SHA-256</dt>
-            <dd className={styles.mono}>{file.sha256 || '—'}</dd>
           </dl>
         </>
       )}

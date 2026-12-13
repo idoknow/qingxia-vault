@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
   ChevronLeft,
+  ChevronRight,
   Clipboard,
   Download,
   File,
@@ -27,7 +29,7 @@ import {
 } from 'lucide-react'
 import { api, downloadFiles, saveBlob } from '@/lib/api'
 import { cx } from '@/lib/cx'
-import { formatBytes, formatDateTime } from '@/lib/format'
+import { formatBytes, formatDateTime, isTaskEnded } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
 import { Select } from '@/components/Select'
@@ -74,8 +76,8 @@ export function FilesPage() {
   const [renameTarget, setRenameTarget] = useState<FileItem | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [moveIds, setMoveIds] = useState<string[]>([])
-  const [moveSearch, setMoveSearch] = useState('')
-  const [moveDest, setMoveDest] = useState('')
+  // 移动目标选择器当前所在的目录链（空数组 = 文件根目录）
+  const [movePath, setMovePath] = useState<FileItem[]>([])
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteFolder, setDeleteFolder] = useState<FileItem | null>(null)
   const [encryptOpen, setEncryptOpen] = useState(false)
@@ -114,11 +116,25 @@ export function FilesPage() {
   }, [taskId, view])
 
   const folderId = folder?.id ?? ''
+  const foldersQuery = useQuery({
+    queryKey: ['folders', taskId],
+    queryFn: () => api<{ items: FileItem[] }>(`/api/files/folders?task_id=${taskId}`),
+    enabled: Boolean(taskId),
+  })
+  const taskRootId = useMemo(
+    () => (foldersQuery.data?.items ?? []).find((f) => f.kind === 'task_root')?.id ?? '',
+    [foldersQuery.data],
+  )
+  // 目录浏览：任务内「全校扁平」视图且未搜索/筛选时，只展示当前目录的直接子项（子文件夹 + 文件），不把子文件夹里的内容展开
+  const browseId = taskId && view === 'flat' && !q.trim() && !ext && !folder?.aggregate ? folderId || taskRootId : ''
   const filesQuery = useQuery({
-    queryKey: ['files', taskId, rootFolderId, view, grade, gradeMode, folderId, q, ext, page],
+    queryKey: ['files', taskId, rootFolderId, view, grade, gradeMode, folderId, browseId, q, ext, page],
     queryFn: (): Promise<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }> => {
       if (!taskId && rootFolderId) {
         return api<{ items: FileItem[] }>(`/api/files/root-folders/${rootFolderId}/children`)
+      }
+      if (browseId) {
+        return api<{ items: FileItem[] }>(`/api/files/nodes/${browseId}/children`)
       }
       const sp = new URLSearchParams()
       sp.set('view', view)
@@ -136,14 +152,8 @@ export function FilesPage() {
       if (ext) sp.set('ext', ext)
       return api<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }>(`/api/files?${sp.toString()}`)
     },
-    enabled: Boolean(taskId || rootFolderId),
+    enabled: Boolean(taskId || rootFolderId) && !(taskId && view === 'flat' && !q.trim() && !ext && !folder && !taskRootId),
     placeholderData: (prev) => prev,
-  })
-
-  const foldersQuery = useQuery({
-    queryKey: ['folders', taskId],
-    queryFn: () => api<{ items: FileItem[] }>(`/api/files/folders?task_id=${taskId}`),
-    enabled: Boolean(taskId),
   })
 
   const folderById = useMemo(() => {
@@ -159,7 +169,7 @@ export function FilesPage() {
     let current = folder
     while (current && !seen.has(current.id)) {
       seen.add(current.id)
-      chain.unshift(current)
+      if (current.kind !== 'task_root') chain.unshift(current)
       const parentId = current.parent_id
       current = parentId ? folderById.get(parentId) ?? null : null
     }
@@ -178,7 +188,7 @@ export function FilesPage() {
   const goParent = () => {
     if (folder) {
       const parent = folder.parent_id ? folderById.get(folder.parent_id) ?? null : null
-      goToFolder(parent?.kind === 'task_root' && view !== 'flat' ? null : parent)
+      goToFolder(parent?.kind === 'task_root' ? null : parent)
       return
     }
     if (grade) {
@@ -206,7 +216,7 @@ export function FilesPage() {
 
   const rawItems = filesQuery.data?.items ?? []
   const items = useMemo(() => {
-    if (taskId && view === 'flat' || !taskId && !rootFolderId) return rawItems
+    if ((taskId && view === 'flat') || (!taskId && !rootFolderId)) return rawItems
     const keyword = q.trim().toLowerCase()
     return rawItems.filter((i) => {
       if (keyword && !`${i.name} ${i.owner_name ?? ''} ${i.logical_path}`.toLowerCase().includes(keyword)) return false
@@ -220,16 +230,24 @@ export function FilesPage() {
   const resetSelection = () => setSelected([])
 
   const visibleFiles = items.filter((i) => !i.is_dir)
-  const moveFolders = taskId ? foldersQuery.data?.items ?? [] : rootFolders
-  const moveCurrent = moveFolders.find((f) => f.id === moveDest)
-  const moveOptions = moveFolders.filter((f) => moveSearch.trim()
-    ? `${f.name} ${f.logical_path}`.toLowerCase().includes(moveSearch.trim().toLowerCase())
-    : (f.parent_id ?? '') === moveDest)
+  const moveCurrent = movePath[movePath.length - 1] ?? null
+  const moveTargetsQuery = useQuery({
+    queryKey: ['move-targets', moveCurrent?.id ?? '', taskId],
+    queryFn: () => {
+      const sp = new URLSearchParams()
+      if (moveCurrent) sp.set('parent_id', moveCurrent.id)
+      if (taskId) sp.set('task_id', taskId)
+      return api<{ items: FileItem[] }>(`/api/files/move-targets?${sp.toString()}`)
+    },
+    enabled: moveIds.length > 0,
+  })
+  // 不能把文件夹移进它自己
+  const moveOptions = (moveTargetsQuery.data?.items ?? []).filter((f) => !moveIds.includes(f.id))
+  const moveDest = moveCurrent?.id ?? ''
 
   const openMove = (ids: string[]) => {
     setMoveIds(ids)
-    setMoveDest(folder?.aggregate ? '' : folder?.id ?? '')
-    setMoveSearch('')
+    setMovePath([])
   }
 
   const toggleSelect = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -305,7 +323,10 @@ export function FilesPage() {
     if (!renameTarget) return
     setBusy(true)
     try {
-      await api(`/api/files/${renameTarget.id}`, { method: 'PATCH', body: { name: renameValue } })
+      const base = renameValue.trim()
+      if (!base) throw new Error('名称不能为空')
+      const suffix = renameExt(renameTarget)
+      await api(`/api/files/${renameTarget.id}`, { method: 'PATCH', body: { name: suffix ? `${base}.${suffix}` : base } })
       toast.success('已重命名')
       setRenameTarget(null)
       refresh()
@@ -332,6 +353,7 @@ export function FilesPage() {
     else toast.success(`已移动 ${moveIds.length} 项`)
     setSelected(failed)
     setMoveIds(failed)
+    if (!failed.length) setMovePath([])
     refresh()
   }
 
@@ -468,7 +490,7 @@ export function FilesPage() {
         icon={<Pencil size={14} />}
         onClick={() => {
           setRenameTarget(f)
-          setRenameValue(f.name)
+          setRenameValue(renameBase(f))
         }}
       />
       <IconButton
@@ -588,62 +610,47 @@ export function FilesPage() {
         </div>
       )}
 
-      <div className={styles.pathBar}>
-        <div className={styles.navBtns}>
-          <button
-            className={styles.backBtn}
-            onClick={goParent}
-            disabled={!canGoParent}
-            title={canGoParent ? '返回上一级目录' : '已在根目录'}
-          >
-            <ChevronLeft size={13} /> 返回父目录
-          </button>
-          <button className={styles.rootBtn} onClick={goRoot} disabled={atRoot} title="返回文件根目录">
-            <Home size={13} /> 返回根目录
-          </button>
-        </div>
-        <div className={styles.crumbs}>
-          <button
-            className={cx(styles.crumbBtn, atRoot && styles.crumbHome)}
-            onClick={goRoot}
-            title="文件根目录"
-          >
-            文件根目录
-          </button>
-          {taskId && (
-            <>
-              <span className={styles.sep}>/</span>
-              <button
-                className={styles.crumbBtn}
-                onClick={() => { setGrade(''); goToFolder(null) }}
-                title={currentTask?.title ?? '任务'}
-              >
-                {currentTask?.title ?? '任务'}
+      <nav className={styles.pathBar} aria-label="当前位置">
+        <button
+          type="button"
+          className={styles.backBtn}
+          onClick={goParent}
+          disabled={!canGoParent}
+          aria-label="返回上一级"
+          title={canGoParent ? '返回上一级' : '已在根目录'}
+        >
+          <ArrowLeft size={15} />
+        </button>
+        <ol className={styles.crumbs}>
+          <li className={styles.crumbItem}>
+            {atRoot ? (
+              <span className={cx(styles.crumbCurrent, styles.crumbRoot)}><Home size={13} /> 全部文件</span>
+            ) : (
+              <button type="button" className={cx(styles.crumbBtn, styles.crumbRoot)} onClick={goRoot}>
+                <Home size={13} /> 全部文件
               </button>
-            </>
-          )}
-          {grade && (
-            <>
-              <span className={styles.sep}>/</span>
-              <button className={styles.crumbBtn} onClick={() => goToFolder(null)} title={grade}>{grade}</button>
-            </>
-          )}
-          {folderChain.map((f, index) => {
-            const isCurrent = index === folderChain.length - 1
-            return (
-              <span key={f.id} className={styles.crumbPart}>
-                <span className={styles.sep}>/</span>
-                {isCurrent ? (
-                  <span className={styles.crumbCurrent} title={f.name}>{f.name}</span>
-                ) : (
-                  <button className={styles.crumbBtn} title={f.name} onClick={() => goToFolder(f)}>
-                    {f.name}
-                  </button>
-                )}
-              </span>
-            )
-          })}
-        </div>
+            )}
+          </li>
+          {(() => {
+            const parts: { key: string; label: string; onClick?: () => void }[] = []
+            if (taskId) parts.push({ key: 'task', label: currentTask?.title ?? '任务', onClick: () => { setGrade(''); goToFolder(null) } })
+            if (grade) parts.push({ key: 'grade', label: grade, onClick: () => goToFolder(null) })
+            folderChain.forEach((f) => parts.push({ key: f.id, label: f.name, onClick: () => goToFolder(f) }))
+            return parts.map((p, index) => {
+              const isCurrent = index === parts.length - 1
+              return (
+                <li key={p.key} className={styles.crumbItem}>
+                  <ChevronRight size={13} className={styles.sep} aria-hidden />
+                  {isCurrent ? (
+                    <span className={styles.crumbCurrent} title={p.label} aria-current="page">{p.label}</span>
+                  ) : (
+                    <button type="button" className={styles.crumbBtn} title={p.label} onClick={p.onClick}>{p.label}</button>
+                  )}
+                </li>
+              )
+            })
+          })()}
+        </ol>
         {visibleFiles.length > 0 && (
           <div className={styles.layoutToggle} role="group" aria-label="显示方式">
             <button type="button" aria-pressed={layout === 'list'} title="列表" onClick={() => setLayout('list')}>
@@ -654,7 +661,7 @@ export function FilesPage() {
             </button>
           </div>
         )}
-      </div>
+      </nav>
 
       {!taskId && !folder && (
         <>
@@ -688,7 +695,7 @@ export function FilesPage() {
                   <span className={styles.folderMeta}>
                     <span className={styles.folderName}>{t.title}</span>
                     <span className={styles.folderSub}>
-                      {t.status === 'active' ? '进行中' : t.status === 'closed' ? '已截止' : '已归档'}
+                      {t.status === 'archived' ? '已归档' : isTaskEnded(t) ? '已结束' : '进行中'}
                       {' · '}{t.stats?.file_count ?? 0} 份文件
                       {' · '}{formatDateTime(t.end_time)} 截止
                     </span>
@@ -703,21 +710,23 @@ export function FilesPage() {
 
       {(taskId || rootFolderId) && selected.length > 0 && (
         <>
-          <div className={cx(styles.toolbar, styles.selectionActions)} role="group" aria-label="批量文件操作">
-            <button onClick={() => void downloadEach(selected)} disabled={!!seqProgress || busy}>
+          <div className={styles.batchBar} role="group" aria-label="批量文件操作">
+            <Button size="sm" variant="secondary" icon={<Download size={14} />} loading={!!seqProgress} disabled={busy} onClick={() => void downloadEach(selected)}>
               {seqProgress ? `批量下载 ${seqProgress.done}/${seqProgress.total}` : '批量下载'}
-            </button>
-            <button disabled={busy} onClick={() => void downloadFiles(selected, 'zip').catch((err: Error) => toast.error(err.message))}>打包下载</button>
-            <button disabled={busy} onClick={() => setEncryptOpen(true)}>加密打包</button>
-            <button disabled={busy} onClick={() => { setClipboard({ ids: [...selected], count: selected.length }); toast.info('已复制，请进入目标目录后粘贴') }}>复制</button>
-            <button disabled={busy} onClick={() => setDeleteOpen(true)}>删除</button>
-            <button disabled={busy} onClick={() => openMove([...selected])}>移动</button>
+            </Button>
+            <Button size="sm" variant="secondary" icon={<Package size={14} />} disabled={busy} onClick={() => void downloadFiles(selected, 'zip').catch((err: Error) => toast.error(err.message))}>
+              打包下载
+            </Button>
+            <Button size="sm" variant="secondary" icon={<Lock size={14} />} disabled={busy} onClick={() => setEncryptOpen(true)}>加密打包</Button>
+            <Button size="sm" variant="secondary" icon={<Clipboard size={14} />} disabled={busy} onClick={() => { setClipboard({ ids: [...selected], count: selected.length }); toast.info('已复制，请进入目标目录后粘贴') }}>复制</Button>
+            <Button size="sm" variant="secondary" icon={<Move size={14} />} disabled={busy} onClick={() => openMove([...selected])}>移动</Button>
+            <Button size="sm" variant="danger" icon={<Trash2 size={14} />} disabled={busy} onClick={() => setDeleteOpen(true)}>删除</Button>
           </div>
           <div className={styles.selectionBar}>
             <span>已选择 {selected.length} 项</span>
             <div className={styles.selectionActions}>
-              <button disabled={busy || !!seqProgress} onClick={() => toggleAllVisible(true)}>全选</button>
-              <button disabled={busy || !!seqProgress} onClick={resetSelection}>取消多选</button>
+              <button type="button" disabled={busy || !!seqProgress} onClick={() => toggleAllVisible(true)}>全选</button>
+              <button type="button" disabled={busy || !!seqProgress} onClick={resetSelection}>取消多选</button>
             </div>
           </div>
         </>
@@ -856,7 +865,7 @@ export function FilesPage() {
         </>
       )}
 
-      <FilePreview file={preview} onClose={() => setPreview(null)} />
+      <FilePreview file={preview} onClose={() => setPreview(null)} files={visibleFiles} onNavigate={setPreview} />
 
       <MatchDrawer open={matchOpen} onClose={() => setMatchOpen(false)} taskId={taskId} />
 
@@ -903,31 +912,74 @@ export function FilesPage() {
           </>
         }
       >
-        <TextField label="新名称" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus />
+        <div className={styles.renameRow}>
+          <TextField
+            label="新名称"
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void doRename() }}
+            autoFocus
+          />
+          {renameTarget && renameExt(renameTarget) && <span className={styles.renameExt}>.{renameExt(renameTarget)}</span>}
+        </div>
       </Modal>
 
       <Modal
         open={moveIds.length > 0}
         onClose={() => { if (!busy) setMoveIds([]) }}
-        title="移动到"
+        title={`移动 ${moveIds.length} 项到`}
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setMoveIds([])}>取消</Button>
-            <Button variant="primary" disabled={!moveDest} loading={busy} onClick={() => void doMove()}>移动 {moveIds.length} 项到此目录</Button>
+            <Button variant="primary" disabled={!moveDest} loading={busy} onClick={() => void doMove()}>
+              {moveCurrent ? `移动到「${moveCurrent.name}」` : '请选择文件夹'}
+            </Button>
           </>
         }
       >
-        <TextField label="搜索目标文件夹" value={moveSearch} disabled={busy} onChange={(e) => setMoveSearch(e.target.value)} />
-        <p>目标：{moveCurrent?.logical_path || moveCurrent?.name || '请选择文件夹'}</p>
-        <Button variant="secondary" disabled={!moveDest || busy} onClick={() => { setMoveDest(moveCurrent?.parent_id ?? ''); setMoveSearch('') }}>上一级</Button>
-        <div className={styles.folderGrid} style={{ maxHeight: 320, overflowY: 'auto', marginTop: 12 }}>
-          {moveOptions.map((f) => (
-            <button key={f.id} disabled={busy} className={styles.folderCard} onClick={() => { setMoveDest(f.id); setMoveSearch('') }}>
-              <Folder size={16} /><span>{moveSearch ? shortFolderLabel(f) : f.name}</span>
-            </button>
-          ))}
+        <div className={styles.movePicker}>
+          <ol className={cx(styles.crumbs, styles.moveCrumbs)}>
+            <li className={styles.crumbItem}>
+              {movePath.length === 0 ? (
+                <span className={cx(styles.crumbCurrent, styles.crumbRoot)}><Home size={13} /> 文件根目录</span>
+              ) : (
+                <button type="button" className={cx(styles.crumbBtn, styles.crumbRoot)} disabled={busy} onClick={() => setMovePath([])}>
+                  <Home size={13} /> 文件根目录
+                </button>
+              )}
+            </li>
+            {movePath.map((f, index) => (
+              <li key={f.id} className={styles.crumbItem}>
+                <ChevronRight size={13} className={styles.sep} aria-hidden />
+                {index === movePath.length - 1 ? (
+                  <span className={styles.crumbCurrent}>{f.name}</span>
+                ) : (
+                  <button type="button" className={styles.crumbBtn} disabled={busy} onClick={() => setMovePath(movePath.slice(0, index + 1))}>{f.name}</button>
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className={styles.moveList} role="listbox" aria-label="目标文件夹">
+            {moveTargetsQuery.isLoading && <div className={styles.moveEmpty}><Spinner /></div>}
+            {!moveTargetsQuery.isLoading && moveOptions.length === 0 && (
+              <div className={styles.moveEmpty}>{movePath.length === 0 ? '根目录下还没有文件夹' : '这里没有子文件夹，可直接移动到当前文件夹'}</div>
+            )}
+            {moveOptions.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={styles.moveItem}
+                disabled={busy}
+                onClick={() => setMovePath([...movePath, f])}
+              >
+                <Folder size={16} strokeWidth={1.6} />
+                <span className={styles.moveItemName}>{f.name}</span>
+                {f.kind === 'task_root' && <span className={styles.moveTag}>任务</span>}
+                <ChevronRight size={14} className={styles.moveArrow} />
+              </button>
+            ))}
+          </div>
         </div>
-        {moveOptions.length === 0 && <p>{moveSearch ? '没有匹配的文件夹' : '此目录没有子文件夹'}</p>}
       </Modal>
 
       <ConfirmDialog
@@ -971,11 +1023,16 @@ export function FilesPage() {
   )
 }
 
-/** 移动目标只显示「上级 / 名称」两级，不展示完整存放路径。 */
-function shortFolderLabel(f: FileItem): string {
-  const parts = (f.logical_path || '').split('/').filter(Boolean)
-  if (parts.length >= 2) return parts.slice(-2).join(' / ')
-  return f.name
+/** 重命名只编辑主文件名，扩展名保持不变（文件夹则编辑完整名称）。 */
+function renameExt(f: FileItem): string {
+  if (f.is_dir) return ''
+  const ext = (f.ext || '').toLowerCase()
+  return ext && f.name.toLowerCase().endsWith(`.${ext}`) ? f.name.slice(f.name.length - ext.length) : ''
+}
+
+function renameBase(f: FileItem): string {
+  const ext = renameExt(f)
+  return ext ? f.name.slice(0, f.name.length - ext.length - 1) : f.name
 }
 
 function moveRootId(items: FileItem[], folders?: FileItem[]): string {

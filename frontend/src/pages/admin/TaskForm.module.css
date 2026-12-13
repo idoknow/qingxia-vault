@@ -15,23 +15,23 @@
   padding: 0 11px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-xs);
-  background: #fff;
+  background: var(--color-surface);
   font-size: 12px;
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
   transition: all var(--transition-fast);
 }
 .chip:hover {
-  border-color: #d4d4d8;
+  border-color: var(--color-border-hover);
   color: var(--color-text-primary);
 }
 .chipActive {
   background: var(--color-bg-inverse);
   border-color: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .chipActive:hover {
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 /* 年级 / 班级选择：方形圆角块，便于点选 */
 .scopeChip {
@@ -42,7 +42,7 @@
   text-align: center;
 }
 .scopeChip.chipActive:hover {
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .scopeBox {
   border: 1px solid var(--color-border-default);
@@ -90,7 +90,7 @@
   padding: 0 12px;
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-pill);
-  background: #fff;
+  background: var(--color-surface);
   font-size: 12px;
   color: var(--color-text-secondary);
   transition: all var(--transition-fast);
@@ -102,10 +102,10 @@
 .sourceBtnActive {
   background: var(--color-bg-inverse);
   border-color: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .sourceBtnActive:hover {
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .sourceCount {
   display: inline-grid;
@@ -114,13 +114,13 @@
   height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.24);
+  background: color-mix(in srgb, var(--color-text-inverse) 24%, transparent);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .sourceBtn:not(.sourceBtnActive) .sourceCount {
   background: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
 }
 .chipMeta {
   margin-left: 6px;
@@ -134,7 +134,7 @@
   border: 1px dashed var(--color-border-default);
   border-radius: var(--radius-md);
   padding: 12px 14px;
-  background: #fff;
+  background: var(--color-surface);
 }
 .previewHead {
   display: flex;
@@ -197,14 +197,14 @@
   padding: 4px 6px 4px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-bg-inverse);
-  color: #fff;
+  color: var(--color-text-inverse);
   font-size: 11.5px;
   line-height: 1.5;
 }
 .chipTag {
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--color-text-inverse) 20%, transparent);
   font-size: 10px;
 }
 .selectedChip button {
@@ -214,11 +214,11 @@
   height: 16px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
+  background: color-mix(in srgb, var(--color-text-inverse) 22%, transparent);
+  color: var(--color-text-inverse);
 }
 .selectedChip button:hover {
-  background: rgba(255, 255, 255, 0.38);
+  background: color-mix(in srgb, var(--color-text-inverse) 38%, transparent);
 }
 .clearSelected {
   align-self: flex-start;

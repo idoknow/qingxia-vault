@@ -54,7 +54,7 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #fff;
+  background: var(--color-surface);
 }
 .brandText {
   min-width: 0;
@@ -210,4 +210,11 @@
   .footer {
     margin-top: 18px;
   }
+}
+
+.themeCorner {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: 16px;
+  z-index: 2;
 }

@@ -360,7 +360,14 @@ func (a *App) toTaskView(t *model.Task, s taskStats, actor *model.User) taskView
 func (a *App) listTasks(c *gin.Context) {
 	page, size := response.Pagination(c)
 	q := a.DB.Model(&model.Task{}).Where("status <> ?", model.TaskArchived)
-	if st := c.Query("status"); st != "" {
+	// 截止时间已过的任务视为「已结束」，即使状态字段仍是 active。
+	switch st := c.Query("status"); st {
+	case "":
+	case model.TaskActive:
+		q = q.Where("status = ? AND end_time > ?", model.TaskActive, time.Now())
+	case model.TaskClosed:
+		q = q.Where("status = ? OR (status = ? AND end_time <= ?)", model.TaskClosed, model.TaskActive, time.Now())
+	default:
 		q = q.Where("status = ?", st)
 	}
 	if kw := strings.TrimSpace(c.Query("keyword")); kw != "" {

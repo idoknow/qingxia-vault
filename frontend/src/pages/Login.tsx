@@ -10,6 +10,7 @@ import { PasswordField, TextField } from '@/components/Field'
 import { SliderCaptcha } from '@/components/SliderCaptcha'
 import { PasswordChecklist, passwordChecks } from '@/components/PasswordChecklist'
 import type { Site, User } from '@/lib/types'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import styles from './Login.module.css'
 
 interface LoginResponse {
@@ -130,6 +131,7 @@ export function LoginPage() {
 
   return (
     <div className={styles.page}>
+      <ThemeToggle className={styles.themeCorner} />
       <div className={styles.card}>
         <div className={styles.brand}>
           <div className={styles.mark}>

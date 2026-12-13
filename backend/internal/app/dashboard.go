@@ -43,7 +43,7 @@ func (a *App) dashboardOverview(c *gin.Context) {
 		Select("count(DISTINCT (grade, class_name))").Scan(&classCount)
 	a.DB.Model(&model.User{}).Where("role = ?", model.RoleSecretary).Distinct("grade").Count(&gradeCount)
 	a.DB.Model(&model.Task{}).Where("status <> ?", model.TaskArchived).Count(&taskCount)
-	a.DB.Model(&model.Task{}).Where("status = ?", model.TaskActive).Count(&activeTasks)
+	a.DB.Model(&model.Task{}).Where("status = ? AND end_time > ?", model.TaskActive, time.Now()).Count(&activeTasks)
 	a.DB.Model(&model.FileNode{}).Where("is_dir = false AND is_deleted = false").Count(&fileCount)
 	a.DB.Model(&model.FileNode{}).Where("is_deleted = true").Count(&trashCount)
 	var storage struct{ Total int64 }

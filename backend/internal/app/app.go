@@ -143,6 +143,8 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.GET("/files/folders", a.listFolders)
 	admin.GET("/files/root-folders", a.listRootFolders)
 	admin.GET("/files/root-folders/:id/children", a.listRootFolderChildren)
+	admin.GET("/files/nodes/:id/children", a.listNodeChildren)
+	admin.GET("/files/move-targets", a.listMoveTargets)
 	admin.GET("/files/:id", a.fileDetail)
 	admin.PATCH("/files/:id", a.updateFile)
 	admin.POST("/files/:id/copy", a.copyFile)
