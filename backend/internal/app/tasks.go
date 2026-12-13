@@ -50,58 +50,43 @@ type taskReq struct {
 	AllowedExtensions []string `json:"allowed_extensions"`
 	Grades            []string `json:"grades"`
 	Classes           []string `json:"classes"`
-	IdentityTypeIDs   []string `json:"identity_type_ids"`
+	Identities        []string `json:"identities"` // 参与身份：secretary / member / activist
 	UserIDs           []string `json:"user_ids"`
-	// IdentityGroupIDs 已废弃：身份组功能下线，仅用于兼容历史任务（旧任务回显后原样回传）。
-	IdentityGroupIDs []string `json:"identity_group_ids"`
 }
 
 // participantScope 任务参与范围：年级 / 班级 / 身份 / 具体成员四类条件取并集后再去重。
 type participantScope struct {
-	Grades          []string
-	Classes         []string
-	IdentityTypeIDs []string
-	UserIDs         []string
-	// LegacyGroupIDs 历史身份组，仅用于兼容旧任务，不再作为发布入口。
-	LegacyGroupIDs []string
+	Grades     []string
+	Classes    []string
+	Identities []string
+	UserIDs    []string
 }
 
 // scopeOf 把请求体转换为参与范围。
 func (r taskReq) scopeOf() participantScope {
 	return participantScope{
-		Grades:          r.Grades,
-		Classes:         r.Classes,
-		IdentityTypeIDs: r.IdentityTypeIDs,
-		UserIDs:         r.UserIDs,
-		LegacyGroupIDs:  r.IdentityGroupIDs,
+		Grades:     r.Grades,
+		Classes:    r.Classes,
+		Identities: r.Identities,
+		UserIDs:    r.UserIDs,
 	}
 }
 
 func (s participantScope) empty() bool {
-	return len(s.Grades) == 0 && len(s.Classes) == 0 && len(s.IdentityTypeIDs) == 0 &&
-		len(s.UserIDs) == 0 && len(s.LegacyGroupIDs) == 0
+	return len(s.Grades) == 0 && len(s.Classes) == 0 && len(s.Identities) == 0 && len(s.UserIDs) == 0
 }
 
-// normalizeScope 去空白、去重并校验 UUID 形态，保证四类条件在同一次查询里合并。
+// normalizeScope 去空白、去重并校验参数形态，保证四类条件在同一次查询里合并。
 func normalizeScope(s participantScope) (participantScope, error) {
-	identityIDs, err := normalizeUUIDList(s.IdentityTypeIDs)
-	if err != nil {
-		return s, err
-	}
 	userIDs, err := normalizeUUIDList(s.UserIDs)
 	if err != nil {
 		return s, err
 	}
-	groupIDs, err := normalizeUUIDList(s.LegacyGroupIDs)
-	if err != nil {
-		return s, err
-	}
 	return participantScope{
-		Grades:          normalizeTextList(s.Grades),
-		Classes:         normalizeTextList(s.Classes),
-		IdentityTypeIDs: identityIDs,
-		UserIDs:         userIDs,
-		LegacyGroupIDs:  groupIDs,
+		Grades:     normalizeTextList(s.Grades),
+		Classes:    normalizeTextList(s.Classes),
+		Identities: normalizeIdentities(s.Identities),
+		UserIDs:    userIDs,
 	}, nil
 }
 
@@ -141,55 +126,32 @@ func normalizeUUIDList(in []string) ([]string, error) {
 	return out, nil
 }
 
-// legacyIdentityGroups 读取历史身份组；已删除的身份组直接跳过，避免旧任务无法再次编辑。
-func (a *App) legacyIdentityGroups(ids []string) ([]model.IdentityGroup, error) {
-	out := make([]model.IdentityGroup, 0, len(ids))
-	for _, id := range ids {
-		var g model.IdentityGroup
-		err := a.DB.First(&g, "id = ?", id).Error
-		if err != nil {
-			if err == gorm.ErrRecordNotFound {
-				continue
-			}
-			return nil, err
+// normalizeIdentities 过滤参与身份，仅保留可参与任务的学生身份（团支书 / 团员 / 入团积极分子）。
+// 团委账号只统筹管理，不参与材料收集。
+func normalizeIdentities(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, raw := range in {
+		code := strings.TrimSpace(raw)
+		if code == "" || seen[code] || !model.IsStudentRole(code) {
+			continue
 		}
-		out = append(out, g)
+		seen[code] = true
+		out = append(out, code)
 	}
-	return out, nil
-}
-
-// validateIdentityTypes 校验所选身份是否仍然存在。
-func (a *App) validateIdentityTypes(ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	var count int64
-	if err := a.DB.Model(&model.IdentityType{}).Where("id IN ?", ids).Count(&count).Error; err != nil {
-		return err
-	}
-	if int(count) != len(ids) {
-		return fmt.Errorf("所选身份不存在或已删除")
-	}
-	return nil
+	return out
 }
 
 // errNoParticipants 表示所选范围没有任何可用上传账号（与“参数不合法”区分开，
 // 便于编辑旧任务时容忍已被清理的历史范围条件）。
 var errNoParticipants = fmt.Errorf("所选范围内没有可用的上传账号，请调整年级、班级、身份或成员")
 
-// resolveParticipants 解析任务参与范围对应的上传账号（团支书）。
-// 年级、班级、身份与具体成员四类条件在一条查询中取并集，数据库天然去重；
-// 历史身份组条件一并并入，保证旧任务仍可正确展开。
+// resolveParticipants 解析任务参与范围对应的上传账号。
+// 参与者必须是可参与收集任务的学生身份（团支书 / 团员 / 入团积极分子），
+// 年级、班级、身份与具体成员四类条件在一条查询中取并集，数据库天然去重。
 func (a *App) resolveParticipants(s participantScope) ([]model.User, error) {
 	if s.empty() {
 		return nil, fmt.Errorf("请选择参与年级、班级、身份或具体成员")
-	}
-	if err := a.validateIdentityTypes(s.IdentityTypeIDs); err != nil {
-		return nil, err
-	}
-	groups, err := a.legacyIdentityGroups(s.LegacyGroupIDs)
-	if err != nil {
-		return nil, err
 	}
 	scope := a.DB.Where("1 = 0")
 	if len(s.Grades) > 0 {
@@ -198,26 +160,15 @@ func (a *App) resolveParticipants(s participantScope) ([]model.User, error) {
 	if len(s.Classes) > 0 {
 		scope = scope.Or("(grade || class_name) IN ?", s.Classes)
 	}
-	if len(s.IdentityTypeIDs) > 0 {
-		scope = scope.Or("identity_type_id IN ?", s.IdentityTypeIDs)
+	if len(s.Identities) > 0 {
+		scope = scope.Or("role IN ?", s.Identities)
 	}
 	if len(s.UserIDs) > 0 {
 		scope = scope.Or("id IN ?", s.UserIDs)
 	}
-	for _, g := range groups {
-		switch g.ScopeType {
-		case model.IdentityScopeGrade:
-			scope = scope.Or("(identity_type_id = ? AND grade = ?)", g.IdentityTypeID, g.Grade)
-		case model.IdentityScopeClass:
-			scope = scope.Or("(identity_type_id = ? AND grade = ? AND class_name = ?)",
-				g.IdentityTypeID, g.Grade, g.ClassName)
-		default:
-			scope = scope.Or("identity_type_id = ?", g.IdentityTypeID)
-		}
-	}
 	var users []model.User
 	if err := a.DB.Model(&model.User{}).
-		Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive).
+		Where("status = ? AND role IN ?", model.StatusActive, model.StudentRoles()).
 		Where(scope).
 		Order("grade DESC, class_name ASC, student_no ASC").
 		Find(&users).Error; err != nil {
@@ -238,50 +189,13 @@ func (a *App) scopeJSON(s participantScope) (model.JSONMap, error) {
 	if len(s.Classes) > 0 {
 		scope["classes"] = s.Classes
 	}
-	if len(s.IdentityTypeIDs) > 0 {
-		scope["identity_type_ids"] = s.IdentityTypeIDs
-		scope["identity_type_labels"] = a.identityTypeLabels(s.IdentityTypeIDs)
+	if len(s.Identities) > 0 {
+		scope["identities"] = s.Identities
 	}
 	if len(s.UserIDs) > 0 {
 		scope["user_ids"] = s.UserIDs
 	}
-	if len(s.LegacyGroupIDs) > 0 {
-		groups, err := a.legacyIdentityGroups(s.LegacyGroupIDs)
-		if err != nil {
-			return nil, err
-		}
-		groupIDs := make([]string, 0, len(groups))
-		labels := make([]string, 0, len(groups))
-		for _, g := range groups {
-			groupIDs = append(groupIDs, g.ID)
-			labels = append(labels, g.Name)
-		}
-		if len(groupIDs) > 0 {
-			scope["identity_group_ids"] = groupIDs
-			scope["identity_group_labels"] = labels
-		}
-	}
 	return scope, nil
-}
-
-// identityTypeLabels 按 ID 顺序返回身份名称，用于任务范围回显。
-func (a *App) identityTypeLabels(ids []string) []string {
-	if len(ids) == 0 {
-		return nil
-	}
-	var types []model.IdentityType
-	a.DB.Where("id IN ?", ids).Find(&types)
-	names := map[string]string{}
-	for _, t := range types {
-		names[t.ID] = t.Name
-	}
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if name, ok := names[id]; ok {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 func parseTimeFlexible(s string) (time.Time, error) {

@@ -90,6 +90,8 @@ export const ROLE_LABEL: Record<string, string> = {
   super_admin: '超级管理员',
   committee: '团委',
   secretary: '团支书',
+  member: '团员',
+  activist: '入团积极分子',
 }
 
 export function gradeOptions(): string[] {

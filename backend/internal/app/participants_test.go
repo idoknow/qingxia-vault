@@ -28,36 +28,22 @@ func (h *harness) participantCount(taskID string) int64 {
 	return n
 }
 
-func (h *harness) identityByCode(code string) model.IdentityType {
-	h.t.Helper()
-	var it model.IdentityType
-	if err := h.gdb.First(&it, "code = ?", code).Error; err != nil {
-		h.t.Fatalf("读取身份 %s 失败: %v", code, err)
-	}
-	return it
-}
-
 // TestTaskParticipantScope 验证发布任务的四种参与方式（年级 / 班级 / 身份 / 成员）
-// 能分别生效、可组合、结果合并去重，并保证旧任务（身份组范围）仍可读写。
+// 能分别生效、可组合、结果合并去重，并保证账号身份直接落在 role 上。
 func TestTaskParticipantScope(t *testing.T) {
 	h := newHarness(t)
 	adminToken := h.login("admin", "InitPass!2026")
-
-	memberType := h.identityByCode("member")
-	activistType := h.identityByCode("activist")
-	secretaryType := h.identityByCode("secretary")
-	committeeType := h.identityByCode("committee")
 
 	type account struct {
 		studentNo string
 		grade     string
 		className string
-		identity  string
+		role      string
 	}
 	accounts := []account{
-		{"T202601", "2026级", "1班", memberType.ID},
-		{"T202602", "2026级", "2班", activistType.ID},
-		{"T202701", "2027级", "1班", secretaryType.ID},
+		{"T202601", "2026级", "1班", "member"},
+		{"T202602", "2026级", "2班", "activist"},
+		{"T202701", "2027级", "1班", "secretary"},
 	}
 	ids := map[string]string{}
 	for _, a := range accounts {
@@ -66,10 +52,10 @@ func TestTaskParticipantScope(t *testing.T) {
 		}
 		h.doJSON("POST", "/api/users", adminToken, map[string]any{
 			"student_no": a.studentNo, "name": a.studentNo, "grade": a.grade, "class_name": a.className,
-			"role": "secretary", "identity_type_id": a.identity,
+			"role": a.role,
 		}, &created)
 		ids[a.studentNo] = created.User.ID
-		if created.User.IdentityTypeID == nil || *created.User.IdentityTypeID != a.identity {
+		if created.User.Role != a.role {
 			t.Fatalf("账号 %s 身份回显异常: %+v", a.studentNo, created.User)
 		}
 	}
@@ -104,12 +90,9 @@ func TestTaskParticipantScope(t *testing.T) {
 	}
 
 	// 3) 按身份：团员
-	byIdentity := newTask("按身份", map[string]any{"identity_type_ids": []string{memberType.ID}})
+	byIdentity := newTask("按身份", map[string]any{"identities": []string{"member"}})
 	if n := h.participantCount(byIdentity.ID); n != 1 {
 		t.Fatalf("按身份团员应为 1 人，实际 %d", n)
-	}
-	if byIdentity.TargetScope["identity_type_labels"] == nil {
-		t.Fatalf("target_scope 缺少身份名称快照: %+v", byIdentity.TargetScope)
 	}
 
 	// 4) 按成员：指定账号
@@ -120,10 +103,10 @@ func TestTaskParticipantScope(t *testing.T) {
 
 	// 5) 四类组合合并去重：年级(2) ∪ 班级(1) ∪ 身份(团员 1，已含) ∪ 成员(1，已含) = 3
 	combo := newTask("四类组合", map[string]any{
-		"grades":            []string{"2026级"},
-		"classes":           []string{"2027级1班"},
-		"identity_type_ids": []string{memberType.ID},
-		"user_ids":          []string{ids["T202601"]},
+		"grades":     []string{"2026级"},
+		"classes":    []string{"2027级1班"},
+		"identities": []string{"member"},
+		"user_ids":   []string{ids["T202601"]},
 	})
 	if n := h.participantCount(combo.ID); n != 3 {
 		t.Fatalf("四类组合去重后应为 3 人，实际 %d", n)
@@ -135,7 +118,7 @@ func TestTaskParticipantScope(t *testing.T) {
 		t.Fatalf("参与记录存在重复 user_id: %d", dup)
 	}
 	// 范围快照应同时保留四类条件
-	for _, key := range []string{"grades", "classes", "identity_type_ids", "user_ids"} {
+	for _, key := range []string{"grades", "classes", "identities", "user_ids"} {
 		if combo.TargetScope[key] == nil {
 			t.Fatalf("target_scope 缺少 %s: %+v", key, combo.TargetScope)
 		}
@@ -148,7 +131,7 @@ func TestTaskParticipantScope(t *testing.T) {
 	}
 	h.doJSON("POST", "/api/tasks/participants/preview", adminToken, map[string]any{
 		"grades": []string{"2026级"}, "classes": []string{"2027级1班"},
-		"identity_type_ids": []string{memberType.ID}, "user_ids": []string{ids["T202601"]},
+		"identities": []string{"member"}, "user_ids": []string{ids["T202601"]},
 	}, &preview)
 	if preview.Total != 3 {
 		t.Fatalf("预览展开人数应为 3，实际 %d", preview.Total)
@@ -163,7 +146,7 @@ func TestTaskParticipantScope(t *testing.T) {
 		t.Fatalf("空范围预览应为 0，实际 %d", empty.Total)
 	}
 
-	// 8) 旧任务兼容：target_scope 仅含 identity_group_ids 的历史任务可读、可编辑
+	// 8) 旧任务兼容：target_scope 含历史 identity_group_ids 的任务可读、可编辑（历史条件被忽略）
 	var admin model.User
 	if err := h.gdb.First(&admin, "student_no = ?", "admin").Error; err != nil {
 		t.Fatalf("读取超管失败: %v", err)
@@ -201,25 +184,19 @@ func TestTaskParticipantScope(t *testing.T) {
 		t.Fatalf("历史任务编辑失败: %+v", updated.Task)
 	}
 
-	// 9) 身份组接口已下线，应返回 404
-	for _, path := range []string{"/api/identity-groups", "/api/identity-groups/options"} {
+	// 9) 身份类型 / 身份组接口已下线，应返回 404
+	for _, path := range []string{"/api/identity-types", "/api/identity-groups", "/api/identity-groups/options"} {
 		if status, _ := h.doRaw("GET", path, adminToken, nil, nil); status != http.StatusNotFound {
 			t.Fatalf("%s 应已下线（404），实际 %d", path, status)
 		}
 	}
 
-	// 10) 身份与角色匹配校验
+	// 10) 身份不合法的账号应被拒绝
 	if status, _ := h.doRaw("POST", "/api/users", adminToken, map[string]any{
 		"student_no": "T202699", "name": "x", "grade": "2026级", "class_name": "9班",
-		"role": "secretary", "identity_type_id": committeeType.ID,
+		"role": "bogus",
 	}, nil); status != http.StatusBadRequest {
-		t.Fatalf("团支书使用团委身份应被拒绝，实际 %d", status)
-	}
-	if status, _ := h.doRaw("POST", "/api/users", adminToken, map[string]any{
-		"student_no": "T202698", "name": "y", "grade": "2026级", "class_name": "9班",
-		"role": "committee", "identity_type_id": memberType.ID,
-	}, nil); status != http.StatusBadRequest {
-		t.Fatalf("团委使用团员身份应被拒绝，实际 %d", status)
+		t.Fatalf("未知身份应被拒绝，实际 %d", status)
 	}
 
 	// 11) 修改账号身份：保存 + 回显 + 按身份筛选
@@ -227,15 +204,15 @@ func TestTaskParticipantScope(t *testing.T) {
 		User model.User `json:"user"`
 	}
 	h.doJSON("PATCH", "/api/users/"+ids["T202701"], adminToken, map[string]any{
-		"identity_type_id": activistType.ID,
+		"role": "activist",
 	}, &patched)
-	if patched.User.IdentityTypeID == nil || *patched.User.IdentityTypeID != activistType.ID {
+	if patched.User.Role != "activist" {
 		t.Fatalf("修改身份后回显异常: %+v", patched.User)
 	}
 	var filtered struct {
 		Items []userDTO `json:"items"`
 	}
-	h.doJSON("GET", "/api/users?identity_type_id="+activistType.ID, adminToken, nil, &filtered)
+	h.doJSON("GET", "/api/users?role=activist", adminToken, nil, &filtered)
 	found := false
 	for _, u := range filtered.Items {
 		if u.ID == ids["T202701"] {

@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { BadgeCheck, Building2, GraduationCap, Search, UserCheck, Users, X } from 'lucide-react'
 import { api } from '@/lib/api'
-import { fromLocalInput, toLocalInput } from '@/lib/format'
+import { fromLocalInput, toLocalInput, ROLE_LABEL } from '@/lib/format'
 import { toast } from '@/stores/ui'
 import { Modal } from '@/components/Modal'
 import { Button } from '@/components/Button'
 import { Checkbox, TextField } from '@/components/Field'
 import { DatePicker } from '@/components/DatePicker'
 import { cx } from '@/lib/cx'
-import type { ClassRow, ParticipantMember, ParticipantOptions, Task, TaskTargetScope } from '@/lib/types'
+import type { ClassRow, ParticipantMember, Role, Task, TaskTargetScope } from '@/lib/types'
+import { STUDENT_ROLES } from '@/lib/types'
 import ui from '@/components/ui.module.css'
 import styles from './TaskForm.module.css'
 
@@ -29,7 +30,7 @@ const SOURCE_META: { value: Source; label: string; icon: typeof Users; hint: str
   { value: 'grades', label: '按年级', icon: GraduationCap, hint: '整年级纳入，适用于全年级统一收集' },
   { value: 'classes', label: '按班级', icon: Building2, hint: '可跨年级勾选多个班级' },
   { value: 'identities', label: '按身份', icon: BadgeCheck, hint: '如 团员 / 入团积极分子，按身份圈定人员' },
-  { value: 'members', label: '按成员', icon: UserCheck, hint: '精确指定到具体团支书账号' },
+  { value: 'members', label: '按成员', icon: UserCheck, hint: '精确指定到具体学生账号' },
 ]
 
 export function TaskForm({ open, task, onClose, onSaved }: Props) {
@@ -42,7 +43,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
   // 四类来源各自的已选集合，互不覆盖，保存时一并提交后由后端取并集。
   const [grades, setGrades] = useState<string[]>([])
   const [classes, setClasses] = useState<string[]>([])
-  const [identityIds, setIdentityIds] = useState<string[]>([])
+  const [identities, setIdentities] = useState<Role[]>([])
   const [userIds, setUserIds] = useState<string[]>([])
   // 历史任务可能带有已下线的「身份组」范围，只做只读回显与移除，不再作为发布入口。
   const [legacyGroupIds, setLegacyGroupIds] = useState<string[]>([])
@@ -52,25 +53,27 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
   const [keyword, setKeyword] = useState('')
   const [error, setError] = useState('')
 
-  const optionsQuery = useQuery({
-    queryKey: ['identity-options'],
-    queryFn: () => api<ParticipantOptions>('/api/identity-types/options'),
+  const classesQuery = useQuery({
+    queryKey: ['classes'],
+    queryFn: () => api<{ items: ClassRow[] }>('/api/users/classes'),
     enabled: open,
   })
-  const options = optionsQuery.data
 
   const accountsQuery = useQuery({
-    queryKey: ['secretaries', keyword],
+    queryKey: ['student-accounts', keyword],
     queryFn: () =>
-      api<{ items: { id: string; student_no: string; name: string; grade: string; class_name: string }[] }>(
-        `/api/users?role=secretary&page_size=200&keyword=${encodeURIComponent(keyword)}`,
+      api<{ items: { id: string; student_no: string; name: string; grade: string; class_name: string; role: Role }[] }>(
+        `/api/users?page_size=500&keyword=${encodeURIComponent(keyword)}`,
       ),
     enabled: open && source === 'members',
   })
+  const studentAccounts = useMemo(
+    () => (accountsQuery.data?.items ?? []).filter((u) => STUDENT_ROLES.includes(u.role)),
+    [accountsQuery],
+  )
 
-  const classRows: ClassRow[] = options?.classes ?? []
-  const allGrades = useMemo(() => options?.grades ?? [], [options])
-  const identityTypes = options?.identity_types ?? []
+  const classRows: ClassRow[] = classesQuery.data?.items ?? []
+  const allGrades = useMemo(() => Array.from(new Set(classRows.map((c) => c.grade))).sort().reverse(), [classRows])
 
   const grouped = useMemo(() => {
     const map = new Map<string, ClassRow[]>()
@@ -83,16 +86,15 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
   }, [classRows])
 
   // ---------- 参与范围展开（真实计算成员，而不是只显示标签）----------
-  // 选择变化后稍作防抖，交给后端按「年级 ∪ 班级 ∪ 身份 ∪ 成员 ∪ 历史身份组」合并去重。
+  // 选择变化后稍作防抖，交给后端按「年级 ∪ 班级 ∪ 身份 ∪ 成员」合并去重。
   const scopeBody = useMemo(
     () => ({
       grades,
       classes,
-      identity_type_ids: identityIds,
+      identities,
       user_ids: userIds,
-      identity_group_ids: legacyGroupIds,
     }),
-    [grades, classes, identityIds, userIds, legacyGroupIds],
+    [grades, classes, identities, userIds],
   )
   const [previewBody, setPreviewBody] = useState<typeof scopeBody | null>(null)
   useEffect(() => {
@@ -100,9 +102,8 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
     const empty =
       scopeBody.grades.length === 0 &&
       scopeBody.classes.length === 0 &&
-      scopeBody.identity_type_ids.length === 0 &&
-      scopeBody.user_ids.length === 0 &&
-      scopeBody.identity_group_ids.length === 0
+      scopeBody.identities.length === 0 &&
+      scopeBody.user_ids.length === 0
     if (empty) {
       setPreviewBody(null)
       return
@@ -123,9 +124,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
   const previewMembers = previewQuery.data?.items ?? []
   const previewTotal = previewQuery.data?.total ?? 0
 
-  const identityName = (id: string) => identityTypes.find((t) => t.id === id)?.name ?? '未知身份'
-
-  const selectedCount = grades.length + classes.length + identityIds.length + userIds.length + legacyGroupIds.length
+  const selectedCount = grades.length + classes.length + identities.length + userIds.length + legacyGroupIds.length
 
   // ---------- 打开时同步表单 ----------
   useEffect(() => {
@@ -139,14 +138,14 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       const scope: TaskTargetScope = task.target_scope ?? {}
       setGrades(scope.grades ?? [])
       setClasses(scope.classes ?? [])
-      setIdentityIds(scope.identity_type_ids ?? [])
+      setIdentities(scope.identities ?? [])
       setUserIds(scope.user_ids ?? [])
       setLegacyGroupIds(scope.identity_group_ids ?? [])
       setLegacyGroupLabels(scope.identity_group_labels ?? [])
       // 默认停在最常用的来源；旧任务若只有身份组范围则不需要切换。
       setSource(
         (scope.user_ids?.length && 'members') ||
-          (scope.identity_type_ids?.length && 'identities') ||
+          (scope.identities?.length && 'identities') ||
           (scope.classes?.length && 'classes') ||
           'grades',
       )
@@ -159,7 +158,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       setExts(['pdf', 'docx', 'jpg', 'png'])
       setGrades([])
       setClasses([])
-      setIdentityIds([])
+      setIdentities([])
       setUserIds([])
       setLegacyGroupIds([])
       setLegacyGroupLabels([])
@@ -178,10 +177,9 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
         // 四类条件同时提交，后端按并集展开并按 user_id 去重。
         grades,
         classes,
-        identity_type_ids: identityIds,
+        identities,
         user_ids: userIds,
       }
-      if (legacyGroupIds.length > 0) payload.identity_group_ids = legacyGroupIds
       const res = await api<{ task: Task }>(editing ? `/api/tasks/${task!.id}` : '/api/tasks', {
         method: editing ? 'PATCH' : 'POST',
         body: payload,
@@ -196,12 +194,12 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
     onError: (err) => setError(err instanceof Error ? err.message : '保存失败'),
   })
 
-  const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
+  const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
 
   const clearAll = () => {
     setGrades([])
     setClasses([])
-    setIdentityIds([])
+    setIdentities([])
     setUserIds([])
     setLegacyGroupIds([])
     setLegacyGroupLabels([])
@@ -222,7 +220,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
       return
     }
     if (previewQuery.isSuccess && previewTotal === 0) {
-      setError(previewQuery.data?.notice || '所选范围没有匹配到任何团支书账号，请调整选择')
+      setError(previewQuery.data?.notice || '所选范围没有匹配到任何可上传账号，请调整选择')
       return
     }
     save.mutate()
@@ -283,7 +281,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                   : meta.value === 'classes'
                     ? classes.length
                     : meta.value === 'identities'
-                      ? identityIds.length
+                      ? identities.length
                       : userIds.length
               return (
                 <button
@@ -317,7 +315,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                     {g}
                   </button>
                 ))}
-                {allGrades.length === 0 && <span className={ui.muted}>暂无团支书账号，请先在账号管理中创建</span>}
+                {allGrades.length === 0 && <span className={ui.muted}>暂无学生账号，请先在账号管理中创建</span>}
               </div>
               {source === 'classes' && (
                 <>
@@ -352,21 +350,19 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
             <div className={styles.scopeBox}>
               <div className={styles.scopeTitle}>按身份圈定人员</div>
               <div className={styles.chips}>
-                {identityTypes.map((t) => (
+                {STUDENT_ROLES.map((r) => (
                   <button
-                    key={t.id}
+                    key={r}
                     type="button"
-                    className={cx(styles.chip, styles.scopeChip, identityIds.includes(t.id) && styles.chipActive)}
-                    onClick={() => setIdentityIds(toggle(identityIds, t.id))}
+                    className={cx(styles.chip, styles.scopeChip, identities.includes(r) && styles.chipActive)}
+                    onClick={() => setIdentities((prev) => toggle(prev, r))}
                   >
-                    {t.name}
-                    <span className={styles.chipMeta}>{t.member_count ?? 0}</span>
+                    {ROLE_LABEL[r]}
                   </button>
                 ))}
-                {identityTypes.length === 0 && <span className={ui.muted}>暂无身份数据</span>}
               </div>
               <div className={ui.hint} style={{ marginTop: 10 }}>
-                数字为该身份下在册团支书账号数量；选中后与年级 / 班级 / 成员条件取并集。
+                选中后该身份下的全部在册账号参与任务；团委账号仅统筹管理，不参与材料收集。
               </div>
             </div>
           )}
@@ -378,7 +374,7 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                 <span className={ui.adornment}><Search size={15} /></span>
               </div>
               <div className={styles.accountList}>
-                {(accountsQuery.data?.items ?? []).map((u) => (
+                {studentAccounts.map((u) => (
                   <Checkbox
                     key={u.id}
                     checked={userIds.includes(u.id)}
@@ -387,8 +383,8 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                   />
                 ))}
                 {accountsQuery.isLoading && <span className={ui.muted}>加载中…</span>}
-                {!accountsQuery.isLoading && (accountsQuery.data?.items ?? []).length === 0 && (
-                  <span className={ui.muted}>没有匹配的团支书账号</span>
+                {!accountsQuery.isLoading && studentAccounts.length === 0 && (
+                  <span className={ui.muted}>没有匹配的学生账号</span>
                 )}
               </div>
             </div>
@@ -421,18 +417,18 @@ export function TaskForm({ open, task, onClose, onSaved }: Props) {
                 </button>
               </span>
             ))}
-            {identityIds.map((id) => (
-              <span className={styles.selectedChip} key={`identity-${id}`}>
+            {identities.map((r) => (
+              <span className={styles.selectedChip} key={`identity-${r}`}>
                 <span className={styles.chipTag}>身份</span>
-                {identityName(id)}
-                <button type="button" aria-label={`移除 ${identityName(id)}`} onClick={() => setIdentityIds((prev) => prev.filter((x) => x !== id))}>
+                {ROLE_LABEL[r]}
+                <button type="button" aria-label={`移除 ${ROLE_LABEL[r]}`} onClick={() => setIdentities((prev) => prev.filter((x) => x !== r))}>
                   <X size={12} />
                 </button>
               </span>
             ))}
             {userIds.map((id) => {
               const member = previewMembers.find((m) => m.id === id)
-              const fallback = accountsQuery.data?.items.find((u) => u.id === id)
+              const fallback = studentAccounts.find((u) => u.id === id)
               const label = member
                 ? `${member.name || '—'}(${member.student_no})`
                 : fallback

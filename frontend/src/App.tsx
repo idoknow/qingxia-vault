@@ -51,13 +51,15 @@ function Forbidden() {
 
 function AdminGuard() {
   const user = useAuth((s) => s.user)
-  if (!user || user.role === 'secretary') return <Forbidden />
+  if (!user || (user.role !== 'committee' && user.role !== 'super_admin')) return <Forbidden />
   return <Outlet />
 }
 
-function SecretaryGuard() {
+function StudentGuard() {
   const user = useAuth((s) => s.user)
-  if (!user || user.role !== 'secretary') return <Navigate to={roleHome(user?.role)} replace />
+  if (!user || !['secretary', 'member', 'activist'].includes(user.role)) {
+    return <Navigate to={roleHome(user?.role)} replace />
+  }
   return <Outlet />
 }
 
@@ -111,7 +113,7 @@ export default function App() {
               <Route path="settings" element={<SettingsPage />} />
             </Route>
           </Route>
-          <Route element={<SecretaryGuard />}>
+          <Route element={<StudentGuard />}>
             <Route path="/work" element={<WorkbenchPage />} />
             <Route path="/work/tasks/:id" element={<TaskWorkPage />} />
           </Route>

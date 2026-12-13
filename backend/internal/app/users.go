@@ -30,9 +30,6 @@ type userDTO struct {
 	Grade              string    `json:"grade"`
 	ClassName          string    `json:"class_name"`
 	Role               string    `json:"role"`
-	IdentityTypeID     string    `json:"identity_type_id"`
-	IdentityName       string    `json:"identity_name"`
-	IdentityCode       string    `json:"identity_code"`
 	MustChangePassword bool      `json:"must_change_password"`
 	Status             string    `json:"status"`
 	BanReason          string    `json:"ban_reason"`
@@ -40,20 +37,11 @@ type userDTO struct {
 }
 
 func (a *App) toUserDTO(u model.User) userDTO {
-	dto := userDTO{
+	return userDTO{
 		ID: u.ID, StudentNo: u.StudentNo, Name: u.Name, Grade: u.Grade, ClassName: u.ClassName,
 		Role: u.Role, MustChangePassword: u.MustChangePassword, Status: u.Status, BanReason: u.BanReason,
 		CreatedAt: u.CreatedAt,
 	}
-	if u.IdentityTypeID != nil && *u.IdentityTypeID != "" {
-		dto.IdentityTypeID = *u.IdentityTypeID
-		var t model.IdentityType
-		if err := a.DB.Select("name", "code").First(&t, "id = ?", *u.IdentityTypeID).Error; err == nil {
-			dto.IdentityName = t.Name
-			dto.IdentityCode = t.Code
-		}
-	}
-	return dto
 }
 
 func (a *App) listUsers(c *gin.Context) {
@@ -70,16 +58,6 @@ func (a *App) listUsers(c *gin.Context) {
 	}
 	if status := c.Query("status"); status != "" {
 		q = q.Where("status = ?", status)
-	}
-	if identity := strings.TrimSpace(c.Query("identity_type_id")); identity != "" {
-		if identity == "none" {
-			q = q.Where("identity_type_id IS NULL")
-		} else if id, ok := parseUUID(identity); ok {
-			q = q.Where("identity_type_id = ?", id)
-		}
-	}
-	if identityCode := strings.TrimSpace(c.Query("identity_code")); identityCode != "" {
-		q = q.Where("identity_type_id IN (SELECT id FROM identity_types WHERE code = ?)", identityCode)
 	}
 	if kw := strings.TrimSpace(c.Query("keyword")); kw != "" {
 		like := "%" + kw + "%"
@@ -115,19 +93,18 @@ func (a *App) listClasses(c *gin.Context) {
 	rows := []row{}
 	a.DB.Model(&model.User{}).
 		Select("grade, class_name, count(*) as total").
-		Where("role = ?", model.RoleSecretary).
+		Where("role IN ? AND status = ?", model.StudentRoles(), model.StatusActive).
 		Group("grade, class_name").Order("grade DESC, class_name ASC").Scan(&rows)
 	response.OK(c, gin.H{"items": rows})
 }
 
 type createUserReq struct {
-	StudentNo      string `json:"student_no"`
-	Name           string `json:"name"`
-	Grade          string `json:"grade"`
-	ClassName      string `json:"class_name"`
-	Role           string `json:"role"`
-	IdentityTypeID string `json:"identity_type_id"`
-	MustChange     *bool  `json:"must_change_password"`
+	StudentNo string `json:"student_no"`
+	Name      string `json:"name"`
+	Grade     string `json:"grade"`
+	ClassName string `json:"class_name"`
+	Role      string `json:"role"` // 身份：committee / secretary / member / activist
+	MustChange *bool `json:"must_change_password"`
 }
 
 func (a *App) createUser(c *gin.Context) {
@@ -164,15 +141,9 @@ func (a *App) createUser(c *gin.Context) {
 	if req.MustChange != nil && actor.Role == model.RoleSuperAdmin {
 		mustChange = *req.MustChange
 	}
-	identityID, err := a.resolveIdentityForCreate(req.IdentityTypeID, req.Role)
-	if err != nil {
-		response.BadRequest(c, err.Error())
-		return
-	}
 	u := model.User{
 		ID: uuid.NewString(), StudentNo: strings.TrimSpace(req.StudentNo), Name: strings.TrimSpace(req.Name),
 		Grade: strings.TrimSpace(req.Grade), ClassName: strings.TrimSpace(req.ClassName), Role: req.Role,
-		IdentityTypeID: identityID,
 		PasswordHash:   hash, MustChangePassword: mustChange, Status: model.StatusActive,
 	}
 	if err := a.DB.Create(&u).Error; err != nil {
@@ -190,18 +161,20 @@ func (a *App) createUser(c *gin.Context) {
 	})
 }
 
+// validateUserInput 校验身份与基础字段。
+// 账号仅有「身份」一个归属概念：团委 / 团支书 / 团员 / 入团积极分子。
 func (a *App) validateUserInput(actor *model.User, role, studentNo, grade, className string) error {
 	switch role {
 	case model.RoleCommittee:
 		if actor.Role != model.RoleSuperAdmin {
 			return fmt.Errorf("仅超级管理员可创建团委账号")
 		}
-	case model.RoleSecretary:
+	case model.RoleSecretary, model.RoleMember, model.RoleActivist:
 		if actor.Role != model.RoleCommittee && actor.Role != model.RoleSuperAdmin {
-			return fmt.Errorf("仅团委可创建团支书账号")
+			return fmt.Errorf("仅团委可创建团支书、团员与入团积极分子账号")
 		}
 	default:
-		return fmt.Errorf("角色不合法")
+		return fmt.Errorf("身份不合法")
 	}
 	if strings.TrimSpace(studentNo) == "" {
 		return fmt.Errorf("学号不能为空")
@@ -216,64 +189,6 @@ func (a *App) validateUserInput(actor *model.User, role, studentNo, grade, class
 		return fmt.Errorf("班级不能为空")
 	}
 	return nil
-}
-
-// resolveIdentityTypeID 校验并返回账号身份；留空时按角色取系统默认身份。
-func (a *App) resolveIdentityTypeID(input, role string) (*string, error) {
-	id := strings.TrimSpace(input)
-	if id == "" {
-		code := model.RoleSecretary
-		if role == model.RoleCommittee || role == model.RoleSuperAdmin {
-			code = "committee"
-		}
-		var t model.IdentityType
-		if err := a.DB.First(&t, "code = ?", code).Error; err != nil {
-			return nil, nil
-		}
-		return &t.ID, nil
-	}
-	parsed, ok := parseUUID(id)
-	if !ok {
-		return nil, fmt.Errorf("身份不合法")
-	}
-	var t model.IdentityType
-	if err := a.DB.First(&t, "id = ?", parsed).Error; err != nil {
-		return nil, fmt.Errorf("身份不存在")
-	}
-	return &t.ID, nil
-}
-
-// validateIdentityForRole 校验所选身份与角色是否匹配：
-// 团委 / 超管账号必须使用团委身份（由角色决定），团支书账号不可使用团委身份。
-// 团员、入团积极分子等普通身份对团支书账号开放，互不影响原有角色逻辑。
-func (a *App) validateIdentityForRole(identityID *string, role string) error {
-	if identityID == nil || *identityID == "" {
-		return nil
-	}
-	var t model.IdentityType
-	if err := a.DB.First(&t, "id = ?", *identityID).Error; err != nil {
-		return fmt.Errorf("身份不存在")
-	}
-	isStaff := role == model.RoleCommittee || role == model.RoleSuperAdmin
-	if isStaff && t.Code != identityCodeCommittee {
-		return fmt.Errorf("团委账号只能使用「团委」身份")
-	}
-	if !isStaff && t.Code == identityCodeCommittee {
-		return fmt.Errorf("团支书账号不能使用「团委」身份")
-	}
-	return nil
-}
-
-// resolveIdentityForCreate 创建账号时解析身份：留空按角色取默认身份，并校验与角色匹配。
-func (a *App) resolveIdentityForCreate(input, role string) (*string, error) {
-	identityID, err := a.resolveIdentityTypeID(input, role)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.validateIdentityForRole(identityID, role); err != nil {
-		return nil, err
-	}
-	return identityID, nil
 }
 
 func (a *App) studentNoExists(studentNo, excludeID string) (bool, error) {
@@ -447,14 +362,13 @@ func (a *App) batchRows(c *gin.Context, actor *model.User, rows []importRow) {
 }
 
 type updateUserReq struct {
-	StudentNo      *string `json:"student_no"`
-	Name           *string `json:"name"`
-	Grade          *string `json:"grade"`
-	ClassName      *string `json:"class_name"`
-	Status         *string `json:"status"`
-	BanReason      *string `json:"ban_reason"`
-	Role           *string `json:"role"`
-	IdentityTypeID *string `json:"identity_type_id"`
+	StudentNo *string `json:"student_no"`
+	Name      *string `json:"name"`
+	Grade     *string `json:"grade"`
+	ClassName *string `json:"class_name"`
+	Status    *string `json:"status"`
+	BanReason *string `json:"ban_reason"`
+	Role      *string `json:"role"` // 身份：committee / secretary / member / activist
 }
 
 func (a *App) updateUser(c *gin.Context) {
@@ -553,60 +467,18 @@ func (a *App) updateUser(c *gin.Context) {
 			return
 		}
 		switch *req.Role {
-		case model.RoleSecretary, model.RoleCommittee:
+		case model.RoleSecretary, model.RoleMember, model.RoleActivist:
+		case model.RoleCommittee:
+			if actor.Role != model.RoleSuperAdmin {
+				response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅超级管理员可设置为团委身份")
+				return
+			}
 		default:
 			response.BadRequest(c, "身份不合法")
 			return
 		}
-		if *req.Role == model.RoleCommittee && actor.Role != model.RoleSuperAdmin {
-			response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅超级管理员可设置为团委身份")
-			return
-		}
 		before["role"] = target.Role
 		updates["role"] = *req.Role
-	}
-	// effectiveRole 用于校验身份与角色是否匹配：角色改动时以新角色为准。
-	effectiveRole := target.Role
-	if req.Role != nil {
-		effectiveRole = *req.Role
-	}
-	if req.IdentityTypeID != nil {
-		if target.Role == model.RoleSuperAdmin && actor.Role != model.RoleSuperAdmin {
-			response.Fail(c, http.StatusForbidden, "FORBIDDEN", "无权修改超级管理员身份")
-			return
-		}
-		idStr := strings.TrimSpace(*req.IdentityTypeID)
-		if idStr == "" {
-			before["identity_type_id"] = target.IdentityTypeID
-			updates["identity_type_id"] = nil
-		} else {
-			parsed, ok := parseUUID(idStr)
-			if !ok {
-				response.BadRequest(c, "身份不合法")
-				return
-			}
-			var it model.IdentityType
-			if err := a.DB.First(&it, "id = ?", parsed).Error; err != nil {
-				response.BadRequest(c, "身份不存在")
-				return
-			}
-			// 身份必须与角色匹配：团委只能用团委身份，团支书可用 团支书 / 团员 / 入团积极分子。
-			if err := a.validateIdentityForRole(&it.ID, effectiveRole); err != nil {
-				response.BadRequest(c, err.Error())
-				return
-			}
-			before["identity_type_id"] = target.IdentityTypeID
-			updates["identity_type_id"] = it.ID
-		}
-	} else if req.Role != nil && *req.Role != target.Role {
-		// 角色变化但未显式指定身份时，自动落到新角色的默认身份，避免遗留不匹配的身份。
-		identityID, err := a.resolveIdentityTypeID("", effectiveRole)
-		if err != nil {
-			response.BadRequest(c, err.Error())
-			return
-		}
-		before["identity_type_id"] = target.IdentityTypeID
-		updates["identity_type_id"] = identityID
 	}
 	if err := a.DB.Model(&model.User{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		response.ServerError(c, "更新账号失败")

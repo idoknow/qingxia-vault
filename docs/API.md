@@ -41,7 +41,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/tasks` | 分页任务列表（含统计聚合） |
-| POST | `/api/tasks` | `{title,start_time,end_time,allowed_extensions,grades,classes,identity_type_ids,user_ids}`，四类范围取并集并去重 |
+| POST | `/api/tasks` | `{title,start_time,end_time,allowed_extensions,grades,classes,identities,user_ids}`，四类范围取并集并去重 |
 | POST | `/api/tasks/participants/preview` | 同上传入四类范围，返回展开后（合并去重）的成员清单与 `total` |
 | GET | `/api/tasks/:id` | 任务详情 |
 | PATCH | `/api/tasks/:id` | 修改任务（范围只增不减，保护已上传文件） |

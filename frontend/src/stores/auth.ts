@@ -39,5 +39,5 @@ export const useAuth = create<AuthState>()(
 )
 
 export function roleHome(role?: string): string {
-  return role === 'secretary' ? '/work' : '/app/dashboard'
+  return role === 'secretary' || role === 'member' || role === 'activist' ? '/work' : '/app/dashboard'
 }

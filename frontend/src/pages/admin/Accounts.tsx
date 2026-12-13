@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
 import { Ban, Clipboard, Copy, Download, KeyRound, Pencil, Search, ShieldCheck, Trash2, Upload, UserPlus, Users } from 'lucide-react'
@@ -13,36 +13,19 @@ import { Checkbox, SelectField, TextField, TextareaField } from '@/components/Fi
 import { Select } from '@/components/Select'
 import { Segmented } from '@/components/Segmented'
 import { useAuth } from '@/stores/auth'
-import type { ClassRow, IdentityType, MatchRosterRow, PageMeta, User } from '@/lib/types'
+import type { ClassRow, MatchRosterRow, PageMeta, Role, User } from '@/lib/types'
 import { cx } from '@/lib/cx'
 import ui from '@/components/ui.module.css'
 import styles from './Accounts.module.css'
 
-type RoleFilter = '' | 'secretary' | 'committee'
+type IdentityFilter = '' | Role
 
-/** 身份与角色的匹配规则：团委账号只能使用「团委」身份，团支书账号可选 团支书 / 团员 / 入团积极分子。 */
-function identityOptionsForRole(types: IdentityType[], role: 'secretary' | 'committee' | 'super_admin') {
-  const isStaff = role === 'committee' || role === 'super_admin'
-  const allowed = types.filter((t) => (isStaff ? t.code === 'committee' : t.code !== 'committee'))
-  return allowed.map((t) => ({ value: t.id, label: t.name }))
-}
-
-/** 角色切换后，若当前身份不再适用则回落到该角色的默认身份。 */
-function defaultIdentityId(types: IdentityType[], role: 'secretary' | 'committee' | 'super_admin') {
-  const isStaff = role === 'committee' || role === 'super_admin'
-  const code = isStaff ? 'committee' : 'secretary'
-  return types.find((t) => t.code === code)?.id ?? ''
-}
-
-/** 身份下拉：一次性取回全部身份，再按当前角色收敛候选（切换角色不重新请求）。 */
-function useIdentityOptions(role: 'secretary' | 'committee' | 'super_admin') {
-  const query = useQuery({
-    queryKey: ['identity-types'],
-    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
-  })
-  const types = query.data?.items ?? []
-  return { types, options: identityOptionsForRole(types, role) }
-}
+const IDENTITY_OPTIONS: { value: Exclude<Role, 'super_admin'>; label: string }[] = [
+  { value: 'committee', label: '团委' },
+  { value: 'secretary', label: '团支书' },
+  { value: 'member', label: '团员' },
+  { value: 'activist', label: '入团积极分子' },
+]
 
 interface Credential {
   student_no: string
@@ -58,10 +41,9 @@ export function AccountsPage() {
   const me = useAuth((s) => s.user)
   const [page, setPage] = useState(1)
   const [keyword, setKeyword] = useState('')
-  const [role, setRole] = useState<RoleFilter>('')
+  const [identity, setIdentity] = useState<IdentityFilter>('')
   const [grade, setGrade] = useState('')
   const [status, setStatus] = useState('')
-  const [identity, setIdentity] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -75,18 +57,13 @@ export function AccountsPage() {
   const [busy, setBusy] = useState(false)
 
   const query = useQuery({
-    queryKey: ['users', page, keyword, role, grade, status, identity],
+    queryKey: ['users', page, keyword, identity, grade, status],
     queryFn: () =>
       api<{ items: User[]; page: PageMeta }>(
-        `/api/users?page=${page}&page_size=20&keyword=${encodeURIComponent(keyword)}&role=${role}&grade=${encodeURIComponent(grade)}&status=${status}&identity_type_id=${identity}`,
+        `/api/users?page=${page}&page_size=20&keyword=${encodeURIComponent(keyword)}&role=${identity}&grade=${encodeURIComponent(grade)}&status=${status}`,
       ),
   })
   const classesQuery = useQuery({ queryKey: ['classes'], queryFn: () => api<{ items: ClassRow[] }>('/api/users/classes') })
-  const identityTypesQuery = useQuery({
-    queryKey: ['identity-types'],
-    queryFn: () => api<{ items: IdentityType[] }>('/api/identity-types'),
-  })
-  const identityTypes = identityTypesQuery.data?.items ?? []
 
   const items = query.data?.items ?? []
   const total = query.data?.page.total ?? 0
@@ -271,13 +248,12 @@ export function AccountsPage() {
             onChange={(e) => { setKeyword(e.target.value); setPage(1) }}
           />
         </div>
-        <Segmented<RoleFilter>
-          value={role}
-          onChange={(v) => { setRole(v); setPage(1) }}
+        <Segmented<IdentityFilter>
+          value={identity}
+          onChange={(v) => { setIdentity(v); setPage(1) }}
           options={[
-            { value: '', label: '全部角色' },
-            { value: 'secretary', label: '团支书' },
-            { value: 'committee', label: '团委' },
+            { value: '', label: '全部身份' },
+            ...IDENTITY_OPTIONS,
           ]}
         />
         <Select
@@ -299,17 +275,6 @@ export function AccountsPage() {
             { value: 'banned', label: '封禁' },
           ]}
         />
-        <Select
-          className={styles.selectSmall}
-          value={identity}
-          onChange={(v) => { setIdentity(v); setPage(1) }}
-          ariaLabel="身份筛选"
-          options={[
-            { value: '', label: '全部身份' },
-            ...identityTypes.map((t) => ({ value: t.id, label: t.name })),
-            { value: 'none', label: '未设置身份' },
-          ]}
-        />
         <span className={ui.muted} style={{ fontSize: 12 }}>共 {total} 个账号</span>
       </div>
 
@@ -327,7 +292,6 @@ export function AccountsPage() {
                   <th>学号</th>
                   <th>姓名</th>
                   <th>年级 / 班级</th>
-                  <th>角色</th>
                   <th>身份</th>
                   <th>状态</th>
                   <th>密码状态</th>
@@ -339,14 +303,11 @@ export function AccountsPage() {
                   <tr key={u.id}>
                     <td className={ui.mono}>{u.student_no}</td>
                     <td>{u.name || '—'}</td>
-                    <td>{u.role === 'secretary' ? `${u.grade}${u.class_name}` : '—'}</td>
-                    <td><Pill tone={u.role === 'super_admin' ? 'dark' : 'default'}>{ROLE_LABEL[u.role]}</Pill></td>
+                    <td>{u.role !== 'committee' && u.role !== 'super_admin' ? `${u.grade}${u.class_name}` : '—'}</td>
                     <td>
-                      {u.identity_name ? (
-                        <Pill>{u.identity_name}</Pill>
-                      ) : (
-                        <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>未设置</span>
-                      )}
+                      <Pill tone={u.role === 'super_admin' ? 'dark' : u.role === 'committee' ? 'warn' : 'default'}>
+                        {ROLE_LABEL[u.role] ?? u.role}
+                      </Pill>
                     </td>
                     <td>
                       <Pill tone={u.status === 'active' ? 'default' : 'danger'}>
@@ -582,26 +543,9 @@ function CreateUserModal({
   const [name, setName] = useState('')
   const [grade, setGrade] = useState(grades[0] ?? gradeOptions()[1])
   const [className, setClassName] = useState('')
-  const [role, setRole] = useState<'secretary' | 'committee'>('secretary')
-  const [identityId, setIdentityId] = useState('')
+  const [role, setRole] = useState<'secretary' | 'committee' | 'member' | 'activist'>('secretary')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const { types: allTypes, options: identityOptions } = useIdentityOptions(role)
-
-  // 身份数据加载完成后，若尚未选择则落到当前角色的默认身份（团支书 / 团委）。
-  useEffect(() => {
-    if (!open || identityId || allTypes.length === 0) return
-    setIdentityId(defaultIdentityId(allTypes, role))
-  }, [open, identityId, allTypes, role])
-
-  // 切换角色时把不匹配的身份换成该角色的默认身份，避免提交非法组合。
-  const changeRole = (next: 'secretary' | 'committee') => {
-    setRole(next)
-    const allowed = identityOptionsForRole(allTypes, next)
-    if (!allowed.some((o) => o.value === identityId)) {
-      setIdentityId(defaultIdentityId(allTypes, next))
-    }
-  }
 
   const submit = async () => {
     setError('')
@@ -609,7 +553,7 @@ function CreateUserModal({
     try {
       const res = await api<{ user: User; initial_password: string }>('/api/users', {
         method: 'POST',
-        body: { student_no: studentNo, name, grade, class_name: className, role, identity_type_id: identityId },
+        body: { student_no: studentNo, name, grade, class_name: className, role },
       })
       onCreated([{ ...res.user, initial_password: res.initial_password }])
       toast.success('账号已创建')
@@ -645,21 +589,16 @@ function CreateUserModal({
         </div>
         <div className={ui.grid2}>
           <SelectField
-            label="角色"
+            label="身份"
             value={role}
-            onChange={(v) => changeRole(v as 'secretary' | 'committee')}
+            onChange={(v) => setRole(v as 'secretary' | 'committee' | 'member' | 'activist')}
             options={[
               { value: 'secretary', label: '团支书' },
+              { value: 'member', label: '团员' },
+              { value: 'activist', label: '入团积极分子' },
               ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
             ]}
-          />
-          <SelectField
-            label="身份"
-            value={identityId}
-            onChange={setIdentityId}
-            placeholder="选择身份"
-            options={identityOptions}
-            hint="团支书可选 团支书 / 团员 / 入团积极分子；身份用于人员筛选与任务范围"
+            hint="团委可统筹发布任务；团支书、团员与入团积极分子可参与收集任务并上传材料"
           />
         </div>
         {error && <div className={ui.error}>{error}</div>}
@@ -912,23 +851,12 @@ function EditUserModal({
   const [grade, setGrade] = useState(user?.grade ?? '')
   const [className, setClassName] = useState(user?.class_name ?? '')
   const [status, setStatus] = useState(user?.status ?? 'active')
-  const [role, setRole] = useState<'secretary' | 'committee' | 'super_admin'>(
-    (user?.role as 'secretary' | 'committee' | 'super_admin' | undefined) ?? 'secretary',
+  const [role, setRole] = useState<'secretary' | 'committee' | 'member' | 'activist'>(
+    (user?.role as 'secretary' | 'committee' | 'member' | 'activist' | undefined) ?? 'secretary',
   )
-  const [identityId, setIdentityId] = useState(user?.identity_type_id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedId, setLoadedId] = useState('')
-  const { types: allTypes, options: identityOptions } = useIdentityOptions(role)
-
-  // 切换角色时把不匹配的身份换成该角色的默认身份。
-  const changeRole = (next: 'secretary' | 'committee') => {
-    setRole(next)
-    const allowed = identityOptionsForRole(allTypes, next)
-    if (!allowed.some((o) => o.value === identityId)) {
-      setIdentityId(defaultIdentityId(allTypes, next))
-    }
-  }
 
   if (user && loadedId !== user.id) {
     setLoadedId(user.id)
@@ -937,8 +865,7 @@ function EditUserModal({
     setGrade(user.grade)
     setClassName(user.class_name)
     setStatus(user.status)
-    setRole(user.role)
-    setIdentityId(user.identity_type_id ?? '')
+    setRole(user.role as 'secretary' | 'committee' | 'member' | 'activist')
     setError('')
   }
 
@@ -956,7 +883,6 @@ function EditUserModal({
           class_name: className,
           status,
           ...(user.role !== 'super_admin' ? { role } : {}),
-          ...(user.role !== 'super_admin' ? { identity_type_id: identityId } : {}),
         },
       })
       toast.success('账号已更新')
@@ -997,25 +923,18 @@ function EditUserModal({
           </div>
         </div>
         {user?.role !== 'super_admin' && (
-          <div className={ui.grid2}>
-            <SelectField
-              label="角色"
-              value={role}
-              onChange={(v) => changeRole(v as 'secretary' | 'committee')}
-              options={[
-                { value: 'secretary', label: '团支书' },
-                ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
-              ]}
-            />
-            <SelectField
-              label="身份"
-              value={identityId}
-              onChange={setIdentityId}
-              placeholder="未设置身份"
-              options={identityOptions}
-              hint="团支书可选 团支书 / 团员 / 入团积极分子；改角色会自动切换为对应默认身份"
-            />
-          </div>
+          <SelectField
+            label="身份"
+            value={role}
+            onChange={(v) => setRole(v as 'secretary' | 'committee' | 'member' | 'activist')}
+            options={[
+              { value: 'secretary', label: '团支书' },
+              { value: 'member', label: '团员' },
+              { value: 'activist', label: '入团积极分子' },
+              ...(allowCommittee ? [{ value: 'committee', label: '团委' }] : []),
+            ]}
+            hint="团委可统筹发布任务；团支书、团员与入团积极分子可参与收集任务并上传材料"
+          />
         )}
         {error && <div className={ui.error}>{error}</div>}
       </div>

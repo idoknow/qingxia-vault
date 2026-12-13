@@ -120,10 +120,6 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/users/import/commit", a.importCommit)
 	admin.GET("/users/classes", a.listClasses)
 
-	// ---- 身份类型（基础数据，供账号身份与任务范围筛选使用；身份组功能已下线）----
-	admin.GET("/identity-types", a.listIdentityTypes)
-	admin.GET("/identity-types/options", a.identityTypeOptions)
-
 	// ---- 收集任务 ----
 	admin.GET("/tasks", a.listTasks)
 	admin.POST("/tasks", a.createTask)
@@ -168,9 +164,9 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.GET("/audit-logs/:id", a.auditLogDetail)
 	admin.POST("/audit-logs/clear", a.clearAuditLogs)
 
-	// ---- 团支书 ----
+	// ---- 团支书 / 团员 / 入团积极分子（可参与任务的学生身份）----
 	secretary := guard.Group("")
-	secretary.Use(middleware.RequireRoles(model.RoleSecretary))
+	secretary.Use(middleware.RequireRoles(model.RoleSecretary, model.RoleMember, model.RoleActivist))
 	secretary.GET("/my/tasks", a.myTasks)
 	secretary.GET("/my/tasks/:id", a.myTaskDetail)
 	secretary.GET("/my/tasks/:id/files", a.myFiles)

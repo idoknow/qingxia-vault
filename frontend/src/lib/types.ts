@@ -1,20 +1,8 @@
-export type Role = 'super_admin' | 'committee' | 'secretary'
+// 账号「身份」：团委 / 团支书 / 团员 / 入团积极分子（super_admin 为内置超管，不对外展示）。
+export type Role = 'super_admin' | 'committee' | 'secretary' | 'member' | 'activist'
 
-export interface IdentityType {
-  id: string
-  name: string
-  code: string
-  sort_order?: number
-  is_system?: boolean
-  member_count?: number
-}
-
-/** 任务发布/编辑可用的候选数据：身份、年级与班级（均来自在册团支书账号）。 */
-export interface ParticipantOptions {
-  identity_types: IdentityType[]
-  grades: string[]
-  classes: { grade: string; class_name: string; total: number }[]
-}
+// 可参与收集任务、上传材料的学生身份。
+export const STUDENT_ROLES: Role[] = ['secretary', 'member', 'activist']
 
 /** 参与范围展开后的成员（按年级 / 班级 / 身份 / 成员合并去重后的实际账号）。 */
 export interface ParticipantMember {
@@ -29,10 +17,11 @@ export interface ParticipantMember {
 export interface TaskTargetScope {
   grades?: string[]
   classes?: string[]
+  identities?: Role[]
+  user_ids?: string[]
+  /** 历史字段：身份类型 / 身份组功能已下线，仅旧任务可能携带。 */
   identity_type_ids?: string[]
   identity_type_labels?: string[]
-  user_ids?: string[]
-  /** 历史字段：身份组功能已下线，仅旧任务可能携带。 */
   identity_group_ids?: string[]
   identity_group_labels?: string[]
 }
@@ -44,9 +33,6 @@ export interface User {
   grade: string
   class_name: string
   role: Role
-  identity_type_id?: string
-  identity_name?: string
-  identity_code?: string
   must_change_password: boolean
   status: 'active' | 'disabled' | 'banned'
   ban_reason: string

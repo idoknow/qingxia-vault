@@ -12,6 +12,8 @@ const (
 	RoleSuperAdmin = "super_admin"
 	RoleCommittee  = "committee"
 	RoleSecretary  = "secretary"
+	RoleMember     = "member"   // 团员
+	RoleActivist   = "activist" // 入团积极分子
 
 	StatusActive   = "active"
 	StatusDisabled = "disabled"
@@ -22,6 +24,21 @@ const (
 	TaskArchived = "archived"
 )
 
+// StudentRoles 是可被任务圈定、可上传材料的学生类角色（身份）。
+// 超级管理员与团委为管理身份，不参与材料收集。
+func StudentRoles() []string {
+	return []string{RoleSecretary, RoleMember, RoleActivist}
+}
+
+// IsStudentRole 判断身份是否属于可参与任务的学生身份。
+func IsStudentRole(role string) bool {
+	switch role {
+	case RoleSecretary, RoleMember, RoleActivist:
+		return true
+	}
+	return false
+}
+
 type User struct {
 	ID                 string    `gorm:"type:uuid;primaryKey" json:"id"`
 	StudentNo          string    `gorm:"column:student_no;uniqueIndex;size:64;not null" json:"student_no"`
@@ -29,7 +46,6 @@ type User struct {
 	Grade              string    `gorm:"size:16;not null" json:"grade"`
 	ClassName          string    `gorm:"column:class_name;size:64;not null" json:"class_name"`
 	Role               string    `gorm:"size:24;not null" json:"role"`
-	IdentityTypeID     *string   `gorm:"column:identity_type_id;type:uuid;index" json:"identity_type_id"`
 	PasswordHash       string    `gorm:"column:password_hash;not null" json:"-"`
 	MustChangePassword bool      `gorm:"column:must_change_password;not null;default:true" json:"must_change_password"`
 	Status             string    `gorm:"size:16;not null;default:active" json:"status"`
@@ -39,41 +55,6 @@ type User struct {
 }
 
 func (User) TableName() string { return "users" }
-
-// 身份组作用域：全校 / 年级 / 班级。
-const (
-	IdentityScopeGlobal = "global"
-	IdentityScopeGrade  = "grade"
-	IdentityScopeClass  = "class"
-)
-
-// IdentityType 身份类型（身份管理中的身份字典，如 团员、入团积极分子）。
-type IdentityType struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Name      string    `gorm:"size:64;not null;uniqueIndex" json:"name"`
-	Code      string    `gorm:"size:64;not null;uniqueIndex" json:"code"`
-	SortOrder int       `gorm:"column:sort_order;not null;default:0" json:"sort_order"`
-	IsSystem  bool      `gorm:"column:is_system;not null;default:false" json:"is_system"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-func (IdentityType) TableName() string { return "identity_types" }
-
-// IdentityGroup 身份组：由「身份类型 + 作用域」圈定的一批人员。
-type IdentityGroup struct {
-	ID             string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Name           string    `gorm:"size:120;not null" json:"name"`
-	IdentityTypeID string    `gorm:"column:identity_type_id;type:uuid;not null;index" json:"identity_type_id"`
-	ScopeType      string    `gorm:"column:scope_type;size:16;not null" json:"scope_type"`
-	Grade          string    `gorm:"size:16;not null;default:''" json:"grade"`
-	ClassName      string    `gorm:"column:class_name;size:64;not null;default:''" json:"class_name"`
-	Note           string    `gorm:"size:255;not null;default:''" json:"note"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-}
-
-func (IdentityGroup) TableName() string { return "identity_groups" }
 
 // DisplayName 供审计日志摘要使用。
 func (u *User) DisplayName() string {
