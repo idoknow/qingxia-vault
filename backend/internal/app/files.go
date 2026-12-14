@@ -132,6 +132,9 @@ func (a *App) listFiles(c *gin.Context) {
 	case "class":
 		a.listClassAggregates(c, taskID)
 		return
+	case "tree":
+		a.listTree(c, taskID)
+		return
 	}
 
 	query := a.DB.Model(&model.FileNode{}).Where("is_dir = false AND is_deleted = false")
@@ -154,6 +157,9 @@ func (a *App) listFiles(c *gin.Context) {
 		like := "%" + q + "%"
 		query = query.Where(`name ILIKE ? OR sha256 ILIKE ? OR owner_user_id IN (
 			SELECT id FROM users WHERE name ILIKE ? OR student_no ILIKE ?)`, like, like, like, like)
+	}
+	if ownerID := c.Query("owner_id"); ownerID != "" {
+		query = query.Where("owner_user_id = ?", ownerID)
 	}
 	if owner != "" {
 		like := "%" + owner + "%"
@@ -226,6 +232,101 @@ func (a *App) listClassAggregates(c *gin.Context, taskID string) {
 		})
 	}
 	response.OK(c, gin.H{"items": items, "view": "class"})
+}
+
+// listTree 任务分层视图：任务 → 年级 → 班级 → 个人。
+// groups 为下一层的分组卡片，items 为当前层级（含所有下级）的全部文件，分页返回。
+func (a *App) listTree(c *gin.Context, taskID string) {
+	if _, ok := parseUUID(taskID); !ok {
+		response.BadRequest(c, "任务 ID 不合法")
+		return
+	}
+	grade := c.Query("grade")
+	className := c.Query("class_name")
+	ownerID := c.Query("owner_id")
+	q := strings.TrimSpace(c.Query("q"))
+	ext := security.NormalizeExt(c.Query("ext"))
+
+	type groupRow struct {
+		Key       string
+		FileCount int64
+		SizeTotal int64
+	}
+	groups := []fileItem{}
+	if ownerID == "" {
+		base := a.DB.Model(&model.FileNode{}).Where("task_id = ? AND is_dir = false AND is_deleted = false", taskID)
+		rows := []groupRow{}
+		switch {
+		case grade == "":
+			base.Select("grade AS key, count(*) AS file_count, COALESCE(SUM(size_bytes),0) AS size_total").
+				Where("grade <> ''").Group("grade").Order("grade DESC").Scan(&rows)
+			for _, r := range rows {
+				var classes int64
+				a.DB.Model(&model.FileNode{}).Where("task_id = ? AND is_dir = false AND is_deleted = false AND grade = ? AND class_name <> ''", taskID, r.Key).
+					Distinct("class_name").Count(&classes)
+				groups = append(groups, fileItem{ID: "grade:" + r.Key, Name: r.Key, IsDir: true, Kind: "grade_aggregate", Aggregate: true,
+					Grade: r.Key, FileCount: r.FileCount, SizeTotal: r.SizeTotal, ChildCount: classes})
+			}
+		case className == "":
+			base.Select("class_name AS key, count(*) AS file_count, COALESCE(SUM(size_bytes),0) AS size_total").
+				Where("grade = ? AND class_name <> ''", grade).Group("class_name").Order("class_name ASC").Scan(&rows)
+			for _, r := range rows {
+				var people int64
+				a.DB.Model(&model.FileNode{}).Where("task_id = ? AND is_dir = false AND is_deleted = false AND grade = ? AND class_name = ? AND owner_user_id IS NOT NULL", taskID, grade, r.Key).
+					Distinct("owner_user_id").Count(&people)
+				groups = append(groups, fileItem{ID: "class:" + grade + ":" + r.Key, Name: grade + r.Key, IsDir: true, Kind: "class_aggregate", Aggregate: true,
+					Grade: grade, ClassName: r.Key, FileCount: r.FileCount, SizeTotal: r.SizeTotal, ChildCount: people})
+			}
+		default:
+			base.Select("owner_user_id::text AS key, count(*) AS file_count, COALESCE(SUM(size_bytes),0) AS size_total").
+				Where("grade = ? AND class_name = ? AND owner_user_id IS NOT NULL", grade, className).Group("owner_user_id").Scan(&rows)
+			for _, r := range rows {
+				var u model.User
+				name, no := "未知成员", ""
+				if err := a.DB.Select("name, student_no").First(&u, "id = ?", r.Key).Error; err == nil {
+					name, no = u.Name, u.StudentNo
+				}
+				uid := r.Key
+				groups = append(groups, fileItem{ID: "person:" + uid, Name: name, IsDir: true, Kind: "person_aggregate", Aggregate: true,
+					Grade: grade, ClassName: className, OwnerID: &uid, OwnerName: name, OwnerNo: no,
+					FileCount: r.FileCount, SizeTotal: r.SizeTotal})
+			}
+			sort.Slice(groups, func(i, j int) bool { return groups[i].OwnerNo < groups[j].OwnerNo })
+		}
+	}
+
+	query := a.DB.Model(&model.FileNode{}).Where("task_id = ? AND is_dir = false AND is_deleted = false", taskID)
+	if grade != "" {
+		query = query.Where("grade = ?", grade)
+	}
+	if className != "" {
+		query = query.Where("class_name = ?", className)
+	}
+	if ownerID != "" {
+		query = query.Where("owner_user_id = ?", ownerID)
+	}
+	if ext != "" {
+		query = query.Where("ext = ?", ext)
+	}
+	if q != "" {
+		like := "%" + q + "%"
+		query = query.Where(`name ILIKE ? OR owner_user_id IN (
+			SELECT id FROM users WHERE name ILIKE ? OR student_no ILIKE ?)`, like, like, like)
+	}
+	page, size := response.Pagination(c)
+	var total int64
+	query.Count(&total)
+	var nodes []model.FileNode
+	if err := query.Order("created_at DESC").Offset((page - 1) * size).Limit(size).Find(&nodes).Error; err != nil {
+		response.ServerError(c, "查询文件失败")
+		return
+	}
+	items := make([]fileItem, 0, len(nodes))
+	for _, n := range nodes {
+		items = append(items, a.fileItemFromNode(n))
+	}
+	response.OK(c, gin.H{"groups": groups, "items": items, "view": "tree",
+		"page": gin.H{"page": page, "page_size": size, "total": total}})
 }
 
 func (a *App) listGrades(c *gin.Context, taskID string) {

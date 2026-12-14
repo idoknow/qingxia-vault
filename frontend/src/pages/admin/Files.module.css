@@ -84,9 +84,14 @@
   min-width: 0;
   flex: 1 1 auto;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
   scrollbar-width: none;
   white-space: nowrap;
 }
+
 .crumbs::-webkit-scrollbar {
   display: none;
 }
@@ -98,8 +103,8 @@
   flex: none;
 }
 .crumbItem:last-child {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  padding-right: 4px;
 }
 .crumbBtn,
 .crumbCurrent {
@@ -322,9 +327,28 @@
   justify-content: flex-end;
   gap: 2px;
 }
+.groupSection {
+  margin-bottom: 4px;
+}
+.groupTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.groupTitle:empty {
+  display: none;
+}
+.groupCount {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
 .grades {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
@@ -341,9 +365,26 @@
   background: var(--color-bg-subtle);
 }
 .gradeName {
-  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+  min-width: 0;
+}
+.gradeName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gradeName svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.gradeCard {
+  cursor: pointer;
+  min-width: 0;
 }
 .gradeMeta {
   font-size: 11px;
@@ -582,5 +623,14 @@
 @media (max-width: 480px) {
   .fileGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .grades {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gradeCard {
+    padding: 12px;
   }
 }

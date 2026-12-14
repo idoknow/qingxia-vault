@@ -133,6 +133,7 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.GET("/tasks/:id/stats", a.taskStats)
 	admin.GET("/tasks/:id/submissions", a.taskSubmissions)
 	admin.POST("/tasks/:id/reopen", a.reopenSubmission)
+	admin.POST("/tasks/:id/complete", a.adminCompleteSubmissions)
 	admin.GET("/tasks/:id/export.xlsx", a.exportTaskXLSX)
 	admin.GET("/tasks/:id/export.csv", a.exportTaskCSV)
 
@@ -175,6 +176,8 @@ func (a *App) buildRouter() *gin.Engine {
 	secretary.GET("/my/tasks/:id", a.myTaskDetail)
 	secretary.GET("/my/tasks/:id/files", a.myFiles)
 	secretary.POST("/my/tasks/:id/complete", a.completeTask)
+	secretary.GET("/my/tasks/:id/class-submissions", a.classSubmissions)
+	secretary.POST("/my/tasks/:id/class-complete", a.classComplete)
 	secretary.POST("/my/tasks/:id/reopen-request", a.requestReopen)
 
 	// ---- 预览与下载令牌（三种角色均可，服务端按文件归属收敛权限）----

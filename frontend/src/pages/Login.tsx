@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowLeft, ShieldCheck } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { ensureFingerprint } from '@/lib/fingerprint'
 import { useAuth, roleHome } from '@/stores/auth'
@@ -178,8 +178,9 @@ export function LoginPage() {
               </Button>
             </div>
             <div className={styles.footer}>
-              <span>会话有效期 24 小时，到期自动下线</span>
-              <span>连续失败 5 次将锁定 30 分钟</span>
+              <span>
+                登录即表示你已阅读并同意<Link to="/terms">《服务条款》</Link>和<Link to="/privacy">《隐私政策》</Link>
+              </span>
             </div>
           </>
         ) : (
@@ -219,7 +220,11 @@ export function LoginPage() {
           </>
         )}
 
-        <div className={styles.legal}>青匣 QingXia · 校园文件收集与归档</div>
+        <div className={styles.legal}>
+          <Link to="/terms">服务条款</Link>
+          <span aria-hidden> · </span>
+          <Link to="/privacy">隐私政策</Link>
+        </div>
       </div>
     </div>
   )

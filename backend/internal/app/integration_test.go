@@ -122,6 +122,54 @@ func TestEndToEndFlow(t *testing.T) {
 		t.Fatalf("本班文件数应为 1，实际 %d", len(mine.Items))
 	}
 
+	// 分层视图：任务 → 年级 → 班级 → 个人
+	type treeResp struct {
+		Groups []struct {
+			Kind      string  `json:"kind"`
+			Name      string  `json:"name"`
+			FileCount int64   `json:"file_count"`
+			OwnerID   *string `json:"owner_user_id"`
+		} `json:"groups"`
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	tid := taskResp.Task.ID
+	var tr treeResp
+	h.doJSON("GET", "/api/files?view=tree&task_id="+tid, adminToken, nil, &tr)
+	if len(tr.Groups) != 1 || tr.Groups[0].Kind != "grade_aggregate" || len(tr.Items) != 1 {
+		t.Fatalf("任务层应有 1 个年级分组和 1 个文件: %+v", tr)
+	}
+	h.doJSON("GET", "/api/files?view=tree&task_id="+tid+"&grade=2026%E7%BA%A7", adminToken, nil, &tr)
+	if len(tr.Groups) != 1 || tr.Groups[0].Kind != "class_aggregate" {
+		t.Fatalf("年级层应有 1 个班级分组: %+v", tr)
+	}
+	h.doJSON("GET", "/api/files?view=tree&task_id="+tid+"&grade=2026%E7%BA%A7&class_name=3%E7%8F%AD", adminToken, nil, &tr)
+	if len(tr.Groups) != 1 || tr.Groups[0].Kind != "person_aggregate" || tr.Groups[0].Name != "张三" || tr.Groups[0].OwnerID == nil {
+		t.Fatalf("班级层应有 1 个个人分组: %+v", tr)
+	}
+	h.doJSON("GET", "/api/files?view=tree&task_id="+tid+"&grade=2026%E7%BA%A7&class_name=3%E7%8F%AD&owner_id="+*tr.Groups[0].OwnerID, adminToken, nil, &tr)
+	if len(tr.Groups) != 0 || len(tr.Items) != 1 {
+		t.Fatalf("个人层应只有该成员的文件: %+v", tr)
+	}
+
+	// 团支书查看本班提交、团委代为确认完成
+	var cls struct {
+		Items []submissionRow `json:"items"`
+	}
+	h.doJSON("GET", "/api/my/tasks/"+tid+"/class-submissions", secretaryToken, nil, &cls)
+	if len(cls.Items) != 1 || cls.Items[0].IsCompleted {
+		t.Fatalf("本班提交列表异常: %+v", cls.Items)
+	}
+	var done struct {
+		Completed int64 `json:"completed"`
+	}
+	h.doJSON("POST", "/api/tasks/"+tid+"/complete", adminToken, map[string]any{"user_ids": []string{created.User.ID}}, &done)
+	if done.Completed != 1 {
+		t.Fatalf("代为确认完成应影响 1 人，实际 %d", done.Completed)
+	}
+	h.doJSON("POST", "/api/tasks/"+tid+"/reopen", adminToken, map[string]any{"user_ids": []string{created.User.ID}}, nil)
+
 	var stats struct {
 		Stats taskStats `json:"stats"`
 		Task  taskView  `json:"task"`

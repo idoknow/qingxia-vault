@@ -21,6 +21,7 @@ export function TrashPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [purgeOpen, setPurgeOpen] = useState(false)
   const [purgeConfirm, setPurgeConfirm] = useState('')
+  const [purgeAck, setPurgeAck] = useState(false)
   const [busy, setBusy] = useState(false)
   const [restoreOpen, setRestoreOpen] = useState(false)
 
@@ -61,6 +62,7 @@ export function TrashPage() {
       setSelected([])
       setPurgeOpen(false)
       setPurgeConfirm('')
+      setPurgeAck(false)
       void qc.invalidateQueries({ queryKey: ['trash'] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败')
@@ -220,7 +222,7 @@ export function TrashPage() {
 
       <Modal
         open={purgeOpen}
-        onClose={() => setPurgeOpen(false)}
+        onClose={() => { setPurgeOpen(false); setPurgeAck(false) }}
         title="彻底删除文件"
         description="此操作将物理擦除加密文件块并清理数据库记录，不可恢复。"
         footer={
@@ -229,7 +231,7 @@ export function TrashPage() {
             <Button
               variant="solidDanger"
               loading={busy}
-              disabled={purgeConfirm.trim() !== '确认彻底删除'}
+              disabled={purgeConfirm.trim() !== '确认彻底删除' || !purgeAck}
               onClick={() => void doPurge()}
             >
               永久删除
@@ -248,7 +250,7 @@ export function TrashPage() {
             placeholder="确认彻底删除"
             autoFocus
           />
-          <Checkbox label="我已确认上述文件不需要保留" checked={purgeConfirm.trim() === '确认彻底删除'} onChange={() => undefined} disabled />
+          <Checkbox label="我已确认上述文件不需要保留" checked={purgeAck} onChange={setPurgeAck} />
         </div>
       </Modal>
     </>

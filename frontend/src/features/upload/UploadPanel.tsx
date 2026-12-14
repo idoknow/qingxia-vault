@@ -14,6 +14,8 @@ interface Props {
   allowedExtensions?: string[]
   maxBytes?: number
   onUploaded?: (file: UploadItem) => void
+  /** 本批次全部文件处理结束（且至少有一个成功）时触发 */
+  onBatchDone?: (succeeded: number) => void
 }
 
 const EMPTY_STATS: UploadStats = {
@@ -26,7 +28,7 @@ const EMPTY_STATS: UploadStats = {
   active: false,
 }
 
-export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = [], maxBytes, onUploaded }: Props) {
+export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = [], maxBytes, onUploaded, onBatchDone }: Props) {
   const engineRef = useRef<UploadEngine | null>(null)
   const [items, setItems] = useState<UploadItem[]>([])
   const [stats, setStats] = useState<UploadStats>(EMPTY_STATS)
@@ -36,6 +38,9 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
   const inputRef = useRef<HTMLInputElement | null>(null)
   const dirInputRef = useRef<HTMLInputElement | null>(null)
   const notifiedRef = useRef<Set<string>>(new Set())
+  const batchDoneRef = useRef(0)
+  const onBatchDoneRef = useRef(onBatchDone)
+  onBatchDoneRef.current = onBatchDone
 
   useEffect(() => {
     const engine = new UploadEngine(taskId, folderId)
@@ -46,9 +51,16 @@ export function UploadPanel({ taskId, folderId, disabled, allowedExtensions = []
       next.forEach((item) => {
         if ((item.status === 'done' || item.status === 'instant') && !notifiedRef.current.has(item.id)) {
           notifiedRef.current.add(item.id)
+          batchDoneRef.current += 1
           onUploaded?.(item)
         }
       })
+      const busy = next.some((i) => i.status === 'waiting' || i.status === 'hashing' || i.status === 'uploading')
+      if (!busy && batchDoneRef.current > 0) {
+        const n = batchDoneRef.current
+        batchDoneRef.current = 0
+        onBatchDoneRef.current?.(n)
+      }
     })
     return () => {
       unsubscribe()

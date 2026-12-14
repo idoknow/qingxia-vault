@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { LoginPage } from '@/pages/Login'
+import { PrivacyPage, TermsPage } from '@/pages/legal/LegalPage'
 import { AdminLayout } from '@/pages/admin/AdminLayout'
 import { DashboardPage } from '@/pages/admin/Dashboard'
 import { TasksPage } from '@/pages/admin/Tasks'
@@ -98,6 +99,8 @@ export default function App() {
     <>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<Home />} />
           <Route element={<AdminGuard />}>

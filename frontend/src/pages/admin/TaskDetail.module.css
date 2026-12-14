@@ -157,3 +157,18 @@
     width: 100%;
   }
 }
+
+.memberLink {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-hover);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.memberLink:hover {
+  text-decoration-color: var(--color-text-primary);
+}

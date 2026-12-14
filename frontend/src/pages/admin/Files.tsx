@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -26,6 +26,7 @@ import {
   Search,
   Trash2,
   UploadCloud,
+  User,
 } from 'lucide-react'
 import { api, downloadFiles, saveBlob } from '@/lib/api'
 import { cx } from '@/lib/cx'
@@ -34,7 +35,6 @@ import { toast } from '@/stores/ui'
 import { Button, IconButton } from '@/components/Button'
 import { Select } from '@/components/Select'
 import { PageHeader, Pagination, EmptyState, Spinner } from '@/components/Common'
-import { Segmented, Tabs } from '@/components/Segmented'
 import { Modal } from '@/components/Modal'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FilePreview } from '@/components/FilePreview'
@@ -46,11 +46,9 @@ import type { FileItem, PageMeta, Task } from '@/lib/types'
 import ui from '@/components/ui.module.css'
 import styles from './Files.module.css'
 
-type ViewMode = 'flat' | 'class' | 'grade'
 type Layout = 'list' | 'grid'
 
 const LAYOUT_KEY = 'qx.files.layout'
-type GradeMode = 'files' | 'classes'
 
 const EXT_OPTIONS = ['', 'pdf', 'docx', 'xls', 'xlsx', 'jpg', 'png', 'zip', 'txt']
 
@@ -58,9 +56,12 @@ export function FilesPage() {
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [taskId, setTaskId] = useState(params.get('task_id') ?? '')
-  const [view, setView] = useState<ViewMode>((params.get('view') as ViewMode) || 'flat')
-  const [grade, setGrade] = useState('')
-  const [gradeMode, setGradeMode] = useState<GradeMode>('files')
+  // 任务分层视图：任务 → 年级 → 班级 → 个人，每一层都显示该范围内的全部文件
+  const [grade, setGrade] = useState(params.get('grade') ?? '')
+  const [className, setClassName] = useState(params.get('class_name') ?? '')
+  const [person, setPerson] = useState<{ id: string; name: string } | null>(
+    params.get('owner_id') ? { id: params.get('owner_id')!, name: params.get('owner_name') ?? '成员' } : null,
+  )
   const [folder, setFolder] = useState<FileItem | null>(null)
   // 记录导航过程中经过的文件夹，供面包屑解析多级上级目录
   const [trail, setTrail] = useState<Record<string, FileItem>>({})
@@ -88,6 +89,7 @@ export function FilesPage() {
   const [matchOpen, setMatchOpen] = useState(false)
   const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'list'))
   const [seqProgress, setSeqProgress] = useState<{ done: number; total: number } | null>(null)
+  const crumbsRef = useRef<HTMLOListElement | null>(null)
 
   useEffect(() => {
     localStorage.setItem(LAYOUT_KEY, layout)
@@ -107,54 +109,54 @@ export function FilesPage() {
   const rootFolderId = taskId ? '' : folder?.id ?? ''
 
   useEffect(() => {
-    const next = new URLSearchParams(params)
+    const next = new URLSearchParams()
     if (taskId) next.set('task_id', taskId)
-    else next.delete('task_id')
-    next.set('view', view)
+    if (taskId && grade) next.set('grade', grade)
+    if (taskId && grade && className) next.set('class_name', className)
+    if (taskId && person) {
+      next.set('owner_id', person.id)
+      next.set('owner_name', person.name)
+    }
     setParams(next, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskId, view])
+  }, [taskId, grade, className, person])
 
-  const folderId = folder?.id ?? ''
+  // 切换层级：同时清空页码与选择
+  const goLevel = (level: { grade?: string; className?: string; person?: { id: string; name: string } | null }) => {
+    setGrade(level.grade ?? '')
+    setClassName(level.className ?? '')
+    setPerson(level.person ?? null)
+    setPage(1)
+    setSelected([])
+  }
+
   const foldersQuery = useQuery({
     queryKey: ['folders', taskId],
     queryFn: () => api<{ items: FileItem[] }>(`/api/files/folders?task_id=${taskId}`),
     enabled: Boolean(taskId),
   })
-  const taskRootId = useMemo(
-    () => (foldersQuery.data?.items ?? []).find((f) => f.kind === 'task_root')?.id ?? '',
-    [foldersQuery.data],
-  )
-  // 目录浏览：任务内「全校扁平」视图且未搜索/筛选时，只展示当前目录的直接子项（子文件夹 + 文件），不把子文件夹里的内容展开
-  const browseId = taskId && view === 'flat' && !q.trim() && !ext && !folder?.aggregate ? folderId || taskRootId : ''
   const filesQuery = useQuery({
-    queryKey: ['files', taskId, rootFolderId, view, grade, gradeMode, folderId, browseId, q, ext, page],
-    queryFn: (): Promise<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }> => {
+    queryKey: ['files', taskId, rootFolderId, grade, className, person?.id ?? '', q, ext, page],
+    queryFn: (): Promise<{ items: FileItem[]; groups?: FileItem[]; page?: PageMeta }> => {
       if (!taskId && rootFolderId) {
         return api<{ items: FileItem[] }>(`/api/files/root-folders/${rootFolderId}/children`)
       }
-      if (browseId) {
-        return api<{ items: FileItem[] }>(`/api/files/nodes/${browseId}/children`)
-      }
       const sp = new URLSearchParams()
-      sp.set('view', view)
+      sp.set('view', 'tree')
+      sp.set('task_id', taskId)
       sp.set('page', String(page))
       sp.set('page_size', '50')
-      if (taskId) sp.set('task_id', taskId)
-      if (folder?.kind === 'class_aggregate') {
-        sp.set('view', 'flat')
-        sp.set('grade', folder.grade)
-        sp.set('class_name', folder.class_name)
-      } else if (folderId) sp.set('folder_id', folderId)
       if (grade) sp.set('grade', grade)
-      if (gradeMode) sp.set('mode', gradeMode)
+      if (grade && className) sp.set('class_name', className)
+      if (person) sp.set('owner_id', person.id)
       if (q) sp.set('q', q)
       if (ext) sp.set('ext', ext)
-      return api<{ items: FileItem[]; page?: PageMeta; stats?: { total: number; size_total: number } }>(`/api/files?${sp.toString()}`)
+      return api<{ items: FileItem[]; groups?: FileItem[]; page?: PageMeta }>(`/api/files?${sp.toString()}`)
     },
-    enabled: Boolean(taskId || rootFolderId) && !(taskId && view === 'flat' && !q.trim() && !ext && !folder && !taskRootId),
+    enabled: Boolean(taskId || rootFolderId),
     placeholderData: (prev) => prev,
   })
+  const groups = taskId && !q.trim() && !ext ? filesQuery.data?.groups ?? [] : []
 
   const folderById = useMemo(() => {
     const map = new Map<string, FileItem>()
@@ -184,46 +186,50 @@ export function FilesPage() {
     resetSelection()
   }
 
-  // 返回父目录：文件夹 → 父文件夹；任务视图 → 文件根目录；年级聚合 → 全部年级
+  // 返回上一级：个人 → 班级 → 年级 → 任务 → 文件根目录；根目录文件夹 → 父文件夹
   const goParent = () => {
+    if (taskId) {
+      if (person) return goLevel({ grade, className })
+      if (className) return goLevel({ grade })
+      if (grade) return goLevel({})
+      setTaskId('')
+      goLevel({})
+      goToFolder(null)
+      return
+    }
     if (folder) {
       const parent = folder.parent_id ? folderById.get(folder.parent_id) ?? null : null
-      goToFolder(parent?.kind === 'task_root' ? null : parent)
-      return
-    }
-    if (grade) {
-      setGrade('')
-      setPage(1)
-      resetSelection()
-      return
-    }
-    if (taskId) {
-      setTaskId('')
-      setGrade('')
-      goToFolder(null)
+      goToFolder(parent)
     }
   }
 
-  // 返回根目录：任何层级都直接回到与任务同级的文件根目录
+  // 面包屑变化后自动滚到最右侧，手机上可左右滑动查看上级
+  useEffect(() => {
+    const el = crumbsRef.current
+    if (!el) return
+    const id = window.requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth })
+    return () => window.cancelAnimationFrame(id)
+  }, [taskId, grade, className, person, folder, currentTask?.title])
+
   const goRoot = () => {
     setTaskId('')
-    setGrade('')
+    goLevel({})
     goToFolder(null)
   }
 
-  const atRoot = !taskId && !folder && !grade
-  const canGoParent = Boolean(folder || taskId || grade)
+  const atRoot = !taskId && !folder
+  const canGoParent = !atRoot
 
   const rawItems = filesQuery.data?.items ?? []
   const items = useMemo(() => {
-    if ((taskId && view === 'flat') || (!taskId && !rootFolderId)) return rawItems
+    if (taskId || !rootFolderId) return rawItems
     const keyword = q.trim().toLowerCase()
     return rawItems.filter((i) => {
       if (keyword && !`${i.name} ${i.owner_name ?? ''} ${i.logical_path}`.toLowerCase().includes(keyword)) return false
       if (ext && !i.is_dir && i.ext.toLowerCase() !== ext) return false
       return true
     })
-  }, [rawItems, taskId, rootFolderId, view, q, ext])
+  }, [rawItems, taskId, rootFolderId, q, ext])
   const total = filesQuery.data?.page?.total ?? 0
   const allSelected = items.some((i) => !i.is_dir) && items.filter((i) => !i.is_dir).every((i) => selected.includes(i.id))
 
@@ -538,21 +544,6 @@ export function FilesPage() {
       />
 
       <div className={styles.toolbar} hidden={!taskId}>
-        <Segmented<ViewMode>
-          value={view}
-          onChange={(v) => {
-            setView(v)
-            setFolder(null)
-            setGrade('')
-            setPage(1)
-            resetSelection()
-          }}
-          options={[
-            { value: 'flat', label: '全校扁平' },
-            { value: 'class', label: '班级视图' },
-            { value: 'grade', label: '年级-班级' },
-          ]}
-        />
         <div className={styles.search}>
           <Search size={14} className={styles.searchIcon} />
           <input
@@ -590,26 +581,6 @@ export function FilesPage() {
         <Button size="sm" variant="secondary" disabled={!folder} loading={busy} onClick={() => void doPaste()}>粘贴 {clipboard.count}</Button>
       )}
 
-      {taskId && view === 'grade' && (
-        <div className={styles.modeRow}>
-          {grade ? (
-            <>
-              <button className={styles.crumbBtn} onClick={() => { setGrade(''); goToFolder(null) }}>
-                <ChevronLeft size={12} style={{ display: 'inline', verticalAlign: -1 }} /> 全部年级
-              </button>
-              <Tabs<GradeMode>
-                value={gradeMode}
-                onChange={(m) => { setGradeMode(m); goToFolder(null) }}
-                options={[
-                  { value: 'files', label: '该年级全部文件' },
-                  { value: 'classes', label: '按班级查看' },
-                ]}
-              />
-            </>
-          ) : null}
-        </div>
-      )}
-
       <nav className={styles.pathBar} aria-label="当前位置">
         <button
           type="button"
@@ -621,7 +592,7 @@ export function FilesPage() {
         >
           <ArrowLeft size={15} />
         </button>
-        <ol className={styles.crumbs}>
+        <ol className={styles.crumbs} ref={crumbsRef}>
           <li className={styles.crumbItem}>
             {atRoot ? (
               <span className={cx(styles.crumbCurrent, styles.crumbRoot)}><Home size={13} /> 全部文件</span>
@@ -633,9 +604,11 @@ export function FilesPage() {
           </li>
           {(() => {
             const parts: { key: string; label: string; onClick?: () => void }[] = []
-            if (taskId) parts.push({ key: 'task', label: currentTask?.title ?? '任务', onClick: () => { setGrade(''); goToFolder(null) } })
-            if (grade) parts.push({ key: 'grade', label: grade, onClick: () => goToFolder(null) })
-            folderChain.forEach((f) => parts.push({ key: f.id, label: f.name, onClick: () => goToFolder(f) }))
+            if (taskId) parts.push({ key: 'task', label: currentTask?.title ?? '任务', onClick: () => goLevel({}) })
+            if (taskId && grade) parts.push({ key: 'grade', label: grade, onClick: () => goLevel({ grade }) })
+            if (taskId && grade && className) parts.push({ key: 'class', label: className, onClick: () => goLevel({ grade, className }) })
+            if (taskId && person) parts.push({ key: 'person', label: person.name, onClick: () => undefined })
+            if (!taskId) folderChain.forEach((f) => parts.push({ key: f.id, label: f.name, onClick: () => goToFolder(f) }))
             return parts.map((p, index) => {
               const isCurrent = index === parts.length - 1
               return (
@@ -745,16 +718,47 @@ export function FilesPage() {
         />
       )}
 
-      {items.some((i) => i.aggregate) && (
-        <div className={styles.grades}>
-          {items.filter((i) => i.aggregate).map((i) => (
-            <button key={i.id} className={styles.gradeCard} onClick={() => { if (i.kind === 'class_aggregate') { goToFolder(i); return }; setGrade(i.grade); setGradeMode('files'); setFolder(null); setPage(1); resetSelection() }}>
-              <div className={styles.gradeName}>{i.name}</div>
-              <div className={styles.gradeMeta}>
-                {i.kind !== 'class_aggregate' && `${i.child_count ?? 0} 个班级 · `}{i.file_count} 份文件 · {formatBytes(i.size_total)}
-              </div>
-            </button>
-          ))}
+      {groups.length > 0 && (
+        <div className={styles.groupSection}>
+          <div className={styles.groupTitle}>
+            {person ? '' : className ? `${grade}${className} · 按成员` : grade ? `${grade} · 按班级` : '按年级'}
+          </div>
+          <div className={styles.grades}>
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={styles.gradeCard}
+                onClick={() => {
+                  if (g.kind === 'grade_aggregate') goLevel({ grade: g.grade })
+                  else if (g.kind === 'class_aggregate') goLevel({ grade: g.grade, className: g.class_name })
+                  else if (g.kind === 'person_aggregate' && g.owner_user_id) goLevel({ grade, className, person: { id: g.owner_user_id, name: g.name } })
+                }}
+              >
+                <div className={styles.gradeName}>
+                  {g.kind === 'person_aggregate' ? <User size={14} /> : <Folder size={14} />}
+                  <span>{g.name}</span>
+                </div>
+                <div className={styles.gradeMeta}>
+                  {g.kind === 'person_aggregate'
+                    ? `${g.owner_student_no || ''}${g.owner_student_no ? ' · ' : ''}${g.file_count} 份`
+                    : `${g.child_count ?? 0} 个${g.kind === 'grade_aggregate' ? '班级' : '成员'} · ${g.file_count} 份 · ${formatBytes(g.size_total)}`}
+                </div>
+              </button>
+            ))}
+          </div>
+          {visibleFiles.length > 0 && (
+            <div className={styles.groupTitle}>
+              {person ? `${person.name}的全部文件` : className ? `${grade}${className} 全部文件` : grade ? `${grade} 全部文件` : '该任务全部文件'}
+              <span className={styles.groupCount}>{total} 份</span>
+            </div>
+          )}
+        </div>
+      )}
+      {taskId && groups.length === 0 && visibleFiles.length > 0 && (
+        <div className={styles.groupTitle}>
+          {person ? `${person.name}的全部文件` : q || ext ? '搜索结果' : '全部文件'}
+          <span className={styles.groupCount}>{total} 份</span>
         </div>
       )}
 

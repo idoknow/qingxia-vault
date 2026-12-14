@@ -1,0 +1,75 @@
+.page {
+  min-height: 100%;
+  background: var(--color-bg-page);
+  padding: 32px 20px 64px;
+}
+.doc {
+  max-width: 760px;
+  margin: 0 auto;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 1.9;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.back:hover {
+  color: var(--color-text-primary);
+}
+.title {
+  margin: 0 0 6px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-bottom: 28px;
+}
+.doc h2 {
+  margin: 28px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.doc p {
+  margin: 0 0 10px;
+  color: var(--color-text-secondary);
+}
+.doc ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  color: var(--color-text-secondary);
+}
+.doc li {
+  margin-bottom: 4px;
+}
+.doc strong {
+  color: var(--color-text-primary);
+}
+.switch {
+  margin-top: 36px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border-default);
+  font-size: 13px;
+}
+.switch a {
+  color: var(--color-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

@@ -79,6 +79,21 @@ export function TaskDetailPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '操作失败'),
   })
 
+  const complete = useMutation({
+    mutationFn: (userIds: string[]) => api<{ completed: number }>(`/api/tasks/${id}/complete`, { method: 'POST', body: { user_ids: userIds } }),
+    onSuccess: (res) => {
+      toast.success(res.completed ? `已代为确认完成 ${res.completed} 人` : '所选成员均已完成')
+      setSelected([])
+      void qc.invalidateQueries({ queryKey: ['task', id] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '操作失败'),
+  })
+
+  const openMemberFiles = (r: { user_id: string; name: string; grade: string; class_name: string }) => {
+    const sp = new URLSearchParams({ task_id: id ?? '', grade: r.grade, class_name: r.class_name, owner_id: r.user_id, owner_name: r.name })
+    navigate(`/app/files?${sp.toString()}`)
+  }
+
   const closeTask = useMutation({
     mutationFn: () => api(`/api/tasks/${id}/close`, { method: 'POST' }),
     onSuccess: () => {
@@ -250,6 +265,16 @@ export function TaskDetailPage() {
           <Button
             size="sm"
             variant="secondary"
+            icon={<CheckCircle2 size={14} />}
+            disabled={selected.length === 0}
+            loading={complete.isPending}
+            onClick={() => complete.mutate(selected)}
+          >
+            标记完成（{selected.length}）
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
             icon={<RotateCcw size={14} />}
             disabled={selected.length === 0}
             onClick={() => setReopenOpen(true)}
@@ -261,8 +286,9 @@ export function TaskDetailPage() {
 
       {selected.length > 0 && (
         <div className={styles.selectedBar}>
-          <span>已选择 {selected.length} 个班级</span>
+          <span>已选择 {selected.length} 人</span>
           <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => complete.mutate(selected)}>批量标记完成</button>
             <button onClick={() => setReopenOpen(true)}>批量退回</button>
             <button onClick={() => setSelected([])}>取消选择</button>
           </div>
@@ -297,7 +323,7 @@ export function TaskDetailPage() {
           <tbody>
             {paged.length === 0 && (
               <tr>
-                <td colSpan={10} className={ui.tableEmpty}>暂无符合条件的班级</td>
+                <td colSpan={10} className={ui.tableEmpty}>暂无符合条件的成员</td>
               </tr>
             )}
             {paged.map((r) => (
@@ -313,7 +339,11 @@ export function TaskDetailPage() {
                 </td>
                 <td>{r.grade}</td>
                 <td>{r.class_name}</td>
-                <td>{r.name}</td>
+                <td>
+                  <button type="button" className={styles.memberLink} onClick={() => openMemberFiles(r)} title="查看该成员提交的文件">
+                    {r.name}
+                  </button>
+                </td>
                 <td className={ui.mono}>{r.student_no}</td>
                 <td>
                   <div className={styles.doneCell}>
@@ -326,12 +356,18 @@ export function TaskDetailPage() {
                 <td className={ui.nowrap} style={{ fontSize: 12 }}>{formatDateTime(r.completed_at)}</td>
                 <td>
                   <div className={styles.actions}>
-                    {r.folder_id && (
+                    <IconButton
+                      size="sm"
+                      label="查看该成员的提交"
+                      icon={<FolderOpen size={14} />}
+                      onClick={() => openMemberFiles(r)}
+                    />
+                    {!r.is_completed && (
                       <IconButton
                         size="sm"
-                        label="查看该班文件"
-                        icon={<FolderOpen size={14} />}
-                        onClick={() => navigate(`/app/files?task_id=${task.id}&folder_id=${r.folder_id}&view=class`)}
+                        label="代为确认完成"
+                        icon={<CheckCircle2 size={14} />}
+                        onClick={() => complete.mutate([r.user_id])}
                       />
                     )}
                     {r.is_completed && (

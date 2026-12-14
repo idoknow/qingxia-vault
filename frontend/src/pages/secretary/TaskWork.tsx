@@ -11,7 +11,17 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FilePreview } from '@/components/FilePreview'
 import { UploadPanel } from '@/features/upload/UploadPanel'
 import type { FileItem, Task } from '@/lib/types'
+import { useAuth } from '@/stores/auth'
 import styles from './Workbench.module.css'
+
+interface ClassSubmission {
+  user_id: string
+  student_no: string
+  name: string
+  is_completed: boolean
+  completed_at: string | null
+  file_count: number
+}
 
 interface Detail {
   task: Task
@@ -33,11 +43,19 @@ export function TaskWorkPage() {
   const [completeOpen, setCompleteOpen] = useState(false)
   const [reopenOpen, setReopenOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [askComplete, setAskComplete] = useState(0)
+  const user = useAuth((s) => s.user)
+  const isSecretary = user?.role === 'secretary'
 
   const detail = useQuery({
     queryKey: ['my-task', id],
     queryFn: () => api<Detail>(`/api/my/tasks/${id}`),
     enabled: Boolean(id),
+  })
+  const classSubs = useQuery({
+    queryKey: ['class-subs', id],
+    queryFn: () => api<{ items: ClassSubmission[] }>(`/api/my/tasks/${id}/class-submissions`),
+    enabled: Boolean(id) && isSecretary,
   })
   const files = useQuery({
     queryKey: ['my-files', id],
@@ -80,6 +98,20 @@ export function TaskWorkPage() {
       refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '提交失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const completeFor = async (userIds: string[]) => {
+    setBusy(true)
+    try {
+      const res = await api<{ completed: number }>(`/api/my/tasks/${id}/class-complete`, { method: 'POST', body: { user_ids: userIds } })
+      toast.success(res.completed ? `已为 ${res.completed} 位同学确认完成` : '所选同学均已完成')
+      void qc.invalidateQueries({ queryKey: ['class-subs', id] })
+      refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '操作失败')
     } finally {
       setBusy(false)
     }
@@ -157,6 +189,9 @@ export function TaskWorkPage() {
             allowedExtensions={task.allowed_extensions}
             maxBytes={quota.max_upload_bytes}
             onUploaded={() => refresh()}
+            onBatchDone={(n) => {
+              if (!submission.is_completed && !ended) setAskComplete(n)
+            }}
           />
         </section>
 
@@ -191,6 +226,41 @@ export function TaskWorkPage() {
           ))}
         </section>
 
+        {isSecretary && (classSubs.data?.items.length ?? 0) > 1 && (
+          <section className={styles.panel}>
+            <div className={styles.panelHead}>
+              <div className={styles.panelTitle}>
+                本班成员完成情况（{classSubs.data!.items.filter((r) => r.is_completed).length}/{classSubs.data!.items.length}）
+              </div>
+              {classSubs.data!.items.some((r) => !r.is_completed) && !ended && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<CheckCircle2 size={14} />}
+                  loading={busy}
+                  onClick={() => void completeFor(classSubs.data!.items.filter((r) => !r.is_completed).map((r) => r.user_id))}
+                >
+                  全部标记完成
+                </Button>
+              )}
+            </div>
+            {classSubs.data!.items.map((r) => (
+              <div className={styles.fileRow} key={r.user_id}>
+                {r.is_completed ? <CheckCircle2 size={15} style={{ flexShrink: 0 }} /> : <span className={styles.dot} />}
+                <span className={styles.fileName} style={{ cursor: 'default' }}>{r.name}</span>
+                <span className={styles.fileMeta}>
+                  {r.student_no} · {r.file_count} 份 · {r.is_completed ? `已完成 ${formatDateTime(r.completed_at)}` : r.file_count > 0 ? '进行中' : '未开始'}
+                </span>
+                {!r.is_completed && !ended && (
+                  <Button size="sm" variant="ghost" loading={busy} onClick={() => void completeFor([r.user_id])}>
+                    标记完成
+                  </Button>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+
         <div className={styles.secureHint}>
           <ShieldCheck size={14} style={{ flexShrink: 0 }} />
           文件上传后即加密落盘，本班无法删除；如上传错误文件，请联系团委在文件管理器中处理。
@@ -208,6 +278,18 @@ export function TaskWorkPage() {
         loading={busy}
         onCancel={() => setCompleteOpen(false)}
         onConfirm={() => void complete()}
+      />
+
+      <ConfirmDialog
+        open={askComplete > 0 && !submission.is_completed}
+        title="上传完成，是否确认完成该任务？"
+        description={`刚刚上传了 ${askComplete} 份文件，当前共 ${submission.file_count} 份。如果材料已经齐全，现在就确认完成；还要继续上传可以稍后再点「完成任务」。`}
+        confirmText="确认完成"
+        cancelText="稍后再说"
+        danger={false}
+        loading={busy}
+        onCancel={() => setAskComplete(0)}
+        onConfirm={() => { setAskComplete(0); void complete() }}
       />
 
       <ConfirmDialog

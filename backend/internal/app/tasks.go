@@ -783,6 +783,102 @@ func (a *App) completeTask(c *gin.Context) {
 	response.OK(c, gin.H{"completed_at": now})
 }
 
+// markSubmissionsComplete 代为确认完成：团委 / 管理员可操作任意参与者，团支书仅可操作本班成员。
+func (a *App) markSubmissionsComplete(c *gin.Context, task *model.Task, userIDs []string, actor *model.User) {
+	if len(userIDs) == 0 {
+		response.BadRequest(c, "请选择成员")
+		return
+	}
+	now := time.Now()
+	res := a.DB.Model(&model.TaskSubmission{}).
+		Where("task_id = ? AND user_id IN ? AND is_completed = false", task.ID, userIDs).
+		Updates(map[string]any{"is_completed": true, "completed_at": now, "updated_at": now})
+	if res.Error != nil {
+		response.ServerError(c, "标记完成失败")
+		return
+	}
+	a.audit(c, "TASK", actor.DisplayName()+" · 代为确认完成 · "+task.Title, map[string]any{
+		"task_id": task.ID, "task_name": task.Title, "action": "complete_for", "user_ids": userIDs, "total": res.RowsAffected,
+	}, actor)
+	response.OK(c, gin.H{"completed": res.RowsAffected, "completed_at": now})
+}
+
+// adminCompleteSubmissions 团委 / 管理员帮参与者点「完成」。
+func (a *App) adminCompleteSubmissions(c *gin.Context) {
+	task, ok := a.mustTask(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		UserIDs []string `json:"user_ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "参数格式不正确")
+		return
+	}
+	a.markSubmissionsComplete(c, task, req.UserIDs, a.currentUser(c))
+}
+
+// classSubmissions 团支书查看本班成员在该任务中的提交情况。
+func (a *App) classSubmissions(c *gin.Context) {
+	u := a.currentUser(c)
+	if u.Role != model.RoleSecretary {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅团支书可查看本班提交情况")
+		return
+	}
+	task, err := a.taskAccessible(c.Param("id"), u)
+	if err != nil {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+		return
+	}
+	rows, err := a.submissionRows(task.ID)
+	if err != nil {
+		response.ServerError(c, "查询提交进度失败")
+		return
+	}
+	out := make([]submissionRow, 0)
+	for _, r := range rows {
+		if r.Grade == u.Grade && r.ClassName == u.ClassName {
+			r.FolderID = ""
+			out = append(out, r)
+		}
+	}
+	response.OK(c, gin.H{"items": out})
+}
+
+// classComplete 团支书帮本班成员点「完成」。
+func (a *App) classComplete(c *gin.Context) {
+	u := a.currentUser(c)
+	if u.Role != model.RoleSecretary {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "仅团支书可代本班成员确认完成")
+		return
+	}
+	task, err := a.taskAccessible(c.Param("id"), u)
+	if err != nil {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+		return
+	}
+	if task.Status != model.TaskActive {
+		response.BadRequest(c, "任务已结束，无法提交完成状态")
+		return
+	}
+	var req struct {
+		UserIDs []string `json:"user_ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "参数格式不正确")
+		return
+	}
+	var allowed []string
+	a.DB.Model(&model.TaskSubmission{}).Where("task_id = ? AND user_id IN ? AND grade = ? AND class_name = ?",
+		task.ID, req.UserIDs, u.Grade, u.ClassName).Pluck("user_id", &allowed)
+	if len(allowed) != len(req.UserIDs) {
+		response.Fail(c, http.StatusForbidden, "FORBIDDEN", "只能为本班成员确认完成")
+		return
+	}
+	a.markSubmissionsComplete(c, task, allowed, u)
+}
+
 func (a *App) requestReopen(c *gin.Context) {
 	u := a.currentUser(c)
 	task, err := a.taskAccessible(c.Param("id"), u)

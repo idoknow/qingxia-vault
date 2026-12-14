@@ -8,6 +8,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmText = '确认',
+  cancelText = '取消',
   danger = true,
   requireText,
   loading,
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   title: string
   description?: React.ReactNode
   confirmText?: string
+  cancelText?: string
   danger?: boolean
   requireText?: string
   loading?: boolean
@@ -37,7 +39,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onCancel}>
-            取消
+            {cancelText}
           </Button>
           <Button variant={danger ? 'solidDanger' : 'primary'} disabled={blocked} loading={loading} onClick={onConfirm}>
             {confirmText}

@@ -336,3 +336,11 @@
     font-size: 11px;
   }
 }
+
+.dot {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-hover);
+}
