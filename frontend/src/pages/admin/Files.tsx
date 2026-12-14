@@ -154,8 +154,11 @@ export function FilesPage() {
       return api<{ items: FileItem[]; groups?: FileItem[]; page?: PageMeta }>(`/api/files?${sp.toString()}`)
     },
     enabled: Boolean(taskId || rootFolderId),
-    placeholderData: (prev) => prev,
+    // 只在同一任务 / 同一根目录文件夹内沿用上一页数据，切换位置时不残留旧文件
+    placeholderData: (prev, prevQuery) =>
+      prevQuery && prevQuery.queryKey[1] === taskId && prevQuery.queryKey[2] === rootFolderId ? prev : undefined,
   })
+  const inContainer = Boolean(taskId || rootFolderId)
   const groups = taskId && !q.trim() && !ext ? filesQuery.data?.groups ?? [] : []
 
   const folderById = useMemo(() => {
@@ -220,7 +223,8 @@ export function FilesPage() {
   const atRoot = !taskId && !folder
   const canGoParent = !atRoot
 
-  const rawItems = filesQuery.data?.items ?? []
+  // 文件根目录只显示文件夹和任务，不显示任何文件
+  const rawItems = inContainer ? filesQuery.data?.items ?? [] : []
   const items = useMemo(() => {
     if (taskId || !rootFolderId) return rawItems
     const keyword = q.trim().toLowerCase()
@@ -230,7 +234,7 @@ export function FilesPage() {
       return true
     })
   }, [rawItems, taskId, rootFolderId, q, ext])
-  const total = filesQuery.data?.page?.total ?? 0
+  const total = inContainer ? filesQuery.data?.page?.total ?? 0 : 0
   const allSelected = items.some((i) => !i.is_dir) && items.filter((i) => !i.is_dir).every((i) => selected.includes(i.id))
 
   const resetSelection = () => setSelected([])
