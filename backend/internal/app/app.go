@@ -101,6 +101,11 @@ func (a *App) buildRouter() *gin.Engine {
 	guard := authed.Group("")
 	guard.Use(middleware.RequirePasswordChanged())
 
+	// ---- 个人资料修改申请（所有已登录账号）----
+	guard.GET("/me/profile-requests", a.myProfileRequests)
+	guard.POST("/me/profile-requests", a.createProfileRequest)
+	guard.POST("/me/profile-requests/:id/cancel", a.cancelProfileRequest)
+
 	admin := guard.Group("")
 	admin.Use(middleware.RequireRoles(model.RoleSuperAdmin, model.RoleCommittee))
 
@@ -121,6 +126,9 @@ func (a *App) buildRouter() *gin.Engine {
 	admin.POST("/users/import/preview", a.importPreview)
 	admin.POST("/users/import/commit", a.importCommit)
 	admin.GET("/users/classes", a.listClasses)
+	admin.GET("/profile-requests", a.listProfileRequests)
+	admin.POST("/profile-requests/:id/approve", a.approveProfileRequest)
+	admin.POST("/profile-requests/:id/reject", a.rejectProfileRequest)
 
 	// ---- 收集任务 ----
 	admin.GET("/tasks", a.listTasks)

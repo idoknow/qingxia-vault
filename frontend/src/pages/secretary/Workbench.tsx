@@ -72,9 +72,9 @@ export function WorkbenchPage() {
         <div className={styles.topRight}>
           <span className={styles.session}>会话 {tip}</span>
           <ThemeToggle />
-          <div className={styles.user}>
+          <button type="button" className={styles.user} onClick={() => navigate('/work/profile')} title="个人信息">
             <span>{user?.grade}{user?.class_name} · {user?.name}</span>
-          </div>
+          </button>
           <button className={styles.iconBtn} onClick={() => void logout()} aria-label="退出登录" title="退出登录">
             <LogOut size={14} />
           </button>

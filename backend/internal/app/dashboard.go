@@ -39,9 +39,11 @@ func (a *App) dashboardOverview(c *gin.Context) {
 	}
 	var classCount, gradeCount, taskCount, activeTasks, fileCount, trashCount, accountCount int64
 	a.DB.Model(&model.User{}).Count(&accountCount)
-	a.DB.Table("users").Where("role = ? AND status = ?", model.RoleSecretary, model.StatusActive).
+	// 班级 / 年级按全部学生身份（团支书 / 团员 / 入团积极分子）统计，不只看团支书账号
+	a.DB.Table("users").Where("role IN ? AND grade <> '' AND class_name <> ''", model.StudentRoles()).
 		Select("count(DISTINCT (grade, class_name))").Scan(&classCount)
-	a.DB.Model(&model.User{}).Where("role = ?", model.RoleSecretary).Distinct("grade").Count(&gradeCount)
+	a.DB.Table("users").Where("role IN ? AND grade <> ''", model.StudentRoles()).
+		Select("count(DISTINCT grade)").Scan(&gradeCount)
 	a.DB.Model(&model.Task{}).Where("status <> ?", model.TaskArchived).Count(&taskCount)
 	a.DB.Model(&model.Task{}).Where("status = ? AND end_time > ?", model.TaskActive, time.Now()).Count(&activeTasks)
 	a.DB.Model(&model.FileNode{}).Where("is_dir = false AND is_deleted = false").Count(&fileCount)

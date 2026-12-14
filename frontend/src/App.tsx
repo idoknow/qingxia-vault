@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { LoginPage } from '@/pages/Login'
+import { AdminProfilePage, StudentProfilePage } from '@/features/profile/ProfilePage'
 import { PrivacyPage, TermsPage } from '@/pages/legal/LegalPage'
 import { AdminLayout } from '@/pages/admin/AdminLayout'
 import { DashboardPage } from '@/pages/admin/Dashboard'
@@ -114,11 +115,13 @@ export default function App() {
               <Route path="accounts" element={<AccountsPage />} />
               <Route path="audit" element={<AuditPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="profile" element={<AdminProfilePage />} />
             </Route>
           </Route>
           <Route element={<StudentGuard />}>
             <Route path="/work" element={<WorkbenchPage />} />
             <Route path="/work/tasks/:id" element={<TaskWorkPage />} />
+            <Route path="/work/profile" element={<StudentProfilePage />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

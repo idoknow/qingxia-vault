@@ -10,6 +10,7 @@ import {
   Settings,
   Trash2,
   Users,
+  UserCircle,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { countdownText, ROLE_LABEL } from '@/lib/format'
@@ -27,6 +28,7 @@ const NAV = [
   { to: '/app/accounts', label: '账号管理', icon: Users, superOnly: false },
   { to: '/app/audit', label: '审计日志', icon: ScrollText },
   { to: '/app/settings', label: '网站管理', icon: Settings },
+  { to: '/app/profile', label: '个人信息', icon: UserCircle },
 ]
 
 export function AdminLayout() {

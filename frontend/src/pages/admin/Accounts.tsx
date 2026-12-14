@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as XLSX from 'xlsx'
-import { Ban, Clipboard, Copy, Download, KeyRound, Pencil, Search, ShieldCheck, Trash2, Upload, UserPlus, Users } from 'lucide-react'
+import { Ban, Clipboard, ClipboardCheck, Copy, Download, KeyRound, Pencil, Search, ShieldCheck, Trash2, Upload, UserPlus, Users } from 'lucide-react'
 import { api } from '@/lib/api'
 import { gradeOptions, ROLE_LABEL } from '@/lib/format'
 import { toast } from '@/stores/ui'
@@ -16,6 +16,7 @@ import { useAuth } from '@/stores/auth'
 import type { ClassRow, MatchRosterRow, PageMeta, Role, User } from '@/lib/types'
 import { cx } from '@/lib/cx'
 import ui from '@/components/ui.module.css'
+import { ProfileReviewModal, usePendingProfileRequests } from '@/features/profile/ProfileReviewModal'
 import styles from './Accounts.module.css'
 
 type IdentityFilter = '' | Role
@@ -37,6 +38,8 @@ interface Credential {
 }
 
 export function AccountsPage() {
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const pendingReq = usePendingProfileRequests()
   const qc = useQueryClient()
   const me = useAuth((s) => s.user)
   const [page, setPage] = useState(1)
@@ -219,10 +222,14 @@ export function AccountsPage() {
 
   return (
     <>
+      <ProfileReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} />
       <PageHeader
         title="账号管理"
         actions={
           <>
+            <Button size="sm" variant="secondary" icon={<ClipboardCheck size={14} />} onClick={() => setReviewOpen(true)}>
+              资料修改申请{pendingReq.data?.pending ? `（${pendingReq.data.pending}）` : ''}
+            </Button>
             <Button size="sm" variant="secondary" icon={<Upload size={14} />} onClick={() => setImportOpen(true)}>
               表格导入
             </Button>

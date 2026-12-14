@@ -294,3 +294,23 @@ func (l *JSONList) Scan(v any) error {
 	*l = out
 	return nil
 }
+
+// ProfileRequest 个人资料修改申请（姓名 / 年级 / 班级），审核通过后才写入 users。
+type ProfileRequest struct {
+	ID           string     `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID       string     `gorm:"column:user_id;type:uuid;not null" json:"user_id"`
+	OldName      string     `gorm:"column:old_name" json:"old_name"`
+	OldGrade     string     `gorm:"column:old_grade" json:"old_grade"`
+	OldClassName string     `gorm:"column:old_class_name" json:"old_class_name"`
+	NewName      string     `gorm:"column:new_name" json:"new_name"`
+	NewGrade     string     `gorm:"column:new_grade" json:"new_grade"`
+	NewClassName string     `gorm:"column:new_class_name" json:"new_class_name"`
+	Reason       string     `gorm:"column:reason" json:"reason"`
+	Status       string     `gorm:"column:status" json:"status"`
+	ReviewerID   *string    `gorm:"column:reviewer_id;type:uuid" json:"reviewer_id"`
+	ReviewNote   string     `gorm:"column:review_note" json:"review_note"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ReviewedAt   *time.Time `gorm:"column:reviewed_at" json:"reviewed_at"`
+}
+
+func (ProfileRequest) TableName() string { return "profile_requests" }
